@@ -8,8 +8,10 @@
 项目地址：<https://github.com/chuanwen168/jiayuektv-go/releases>
 
 国内gitee地址<https://gitee.com/chuanwen168/jiayuektv-go/releases>
+
 网盘分流下载地址：https://pan.quark.cn/s/a4700dcb10cc
 提取码：3y6s
+
 
 > 本项目不再提供 zip 免安装包，统一使用 **飞牛 FPK** 或 **Docker 镜像** 部署。
 > Windows 下载zip包，解压运行start即可。需要自行下载ffmpeg组件和ffprobe组件，网上很多，旧版本也有提供。
