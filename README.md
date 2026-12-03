@@ -6,6 +6,7 @@
 当前版本：**v1.1.3**
 
 项目地址：<https://github.com/chuanwen168/jiayuektv-go/releases>
+
 国内gitee地址<https://gitee.com/chuanwen168/jiayuektv-go/releases>
 网盘分流下载地址：https://pan.quark.cn/s/a4700dcb10cc
 提取码：3y6s
