@@ -433,7 +433,7 @@ FPK：应用中心用新包覆盖安装；Docker：`sudo docker compose pull && 
 
 - 感谢 @清风渡客。前端手机点歌页面 UI 设计借鉴了该 UP 主，其他前端未借鉴，后端采用 go 语言自主开发。
 
-- 感谢用户 @ZJF、@yanfang、@Amen、@阿桥、@Yingziba、@RJ1863、@YLKK、@林涛606、@Hzming、@电脑小爽、@957127195-prog、@522853725等广大用户的 bug 提交和意见建议，感谢支持！
+- 感谢用户 @ZJF、@yanfang、@Amen、@阿桥、@Yingziba、@RJ1863、@YLKK、@林涛606、@Hzming、@电脑小爽、@957127195-prog、@@xinphon、@hzming、@522853725等广大用户的 bug 提交和意见建议，感谢支持！
 
 ## 许可
 
