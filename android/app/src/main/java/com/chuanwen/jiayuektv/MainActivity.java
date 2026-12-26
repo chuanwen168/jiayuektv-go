@@ -1191,7 +1191,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void resetHideTimer() {
-        if (picker != null) picker.resetIdle();
+        if (picker != null) picker.resetIdleTimer();
     }
 
     /** 任意操作后调用：重置自动隐藏计时。 */
