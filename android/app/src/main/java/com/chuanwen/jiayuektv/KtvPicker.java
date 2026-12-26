@@ -305,6 +305,10 @@ public class KtvPicker {
 
         buildPickerPane();
         buildQueuePane();
+        // 面板底部留出 dock 高度，避免「清空队列/随机来一首」被底部播放控制组盖住
+        int dockReserve = dp(70);
+        pickerPane.setPadding(0, 0, 0, dockReserve);
+        queuePane.setPadding(0, 0, 0, dockReserve);
         panelWrap.addView(pickerPane, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         panelWrap.addView(queuePane, new FrameLayout.LayoutParams(
