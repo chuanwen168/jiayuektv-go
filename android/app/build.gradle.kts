@@ -35,11 +35,25 @@ android {
     }
 
 
+    // 仅在本地存在 release keystore 时才配置 release 签名；
+    // 否则 release 回退到 debug 签名，保证 CI 能正常配置并构建 Debug APK。
+    val releaseStore = rootProject.file("keystore/release.jks")
+    signingConfigs {
+        if (releaseStore.exists()) {
+            create("release") {
+                storeFile = releaseStore
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
