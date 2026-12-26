@@ -109,6 +109,11 @@ public class MainActivity extends AppCompatActivity {
     private Button btnPlay, btnRepeat, btnNext, btnVolDown, btnVolUp, btnVoice, btnScan, btnSettings;
     private CtrlWS ctrlWS;
 
+    // ---- 原生点歌面板（KtvPicker，v3 融合点歌界面）----
+    private KtvPicker picker;
+    private boolean serverReady = false;               // 已配置服务器（点歌面板据此加载曲库/队列）
+    private Runnable pickerTeamRunnable;               // 点歌面板可见时的定时刷新（下一曲/已点兜底）
+
     // 随机播放临时开关（手机端点歌台 WS 消息置位；仅本次运行生效，不保存设置）
     private Boolean suiji = false;
 
@@ -268,6 +273,10 @@ public class MainActivity extends AppCompatActivity {
         btnScan = findViewById(R.id.btnScan);
         btnSettings = findViewById(R.id.btnSettings);
 
+        // 原生点歌面板（v3 融合界面：左 点歌/收藏/已点 + 右 暂停/原唱/重唱/切歌/调 + 顶栏下一曲/音轨/在线）
+        picker = new KtvPicker(this);
+        picker.attach((FrameLayout) findViewById(R.id.root), playerView, vlcView, touchLayer, controlBar, effectToast, qrView);
+
         // 滚动字幕
         ticker = new TickerView(this);
         tickerHost.addView(ticker, new FrameLayout.LayoutParams(
@@ -291,6 +300,8 @@ public class MainActivity extends AppCompatActivity {
             showSettingsDialog();
         } else {
             Api.base = server;
+            serverReady = true;
+            picker.setServerReady(true);
             start();
         }
     }
@@ -437,13 +448,9 @@ public class MainActivity extends AppCompatActivity {
             touch();
         });
 
-        // 点击屏幕：唤出/隐藏控制层
+        // 点击屏幕空白区（视频区）：逐级收起 面板 → 底部 dock → 隐藏 UI
         touchLayer.setOnClickListener(v -> {
-            if (controlBar.getVisibility() == View.VISIBLE) {
-                hideControls();
-            } else {
-                showControls();
-            }
+            if (picker != null && picker.handleTouchLayer()) return;
         });
     }
 
@@ -558,6 +565,7 @@ public class MainActivity extends AppCompatActivity {
             userPaused = true;
             btnPlay.setText("播放");
         }
+        if (picker != null) picker.setPaused(userPaused);
         sendState();
     }
 
@@ -579,7 +587,9 @@ public class MainActivity extends AppCompatActivity {
         if (core != null) {
             core.seekTo(0);
             core.resume();
+            userPaused = false;
             btnPlay.setText("暂停");
+            if (picker != null) picker.setPaused(false);
         }
     }
 
@@ -600,6 +610,12 @@ public class MainActivity extends AppCompatActivity {
             public void onQueueChanged() {
                 // 点歌/置顶/删歌等队列变化：立即刷新状态，避免字幕"下一曲"信息滞后
                 pollState();
+                if (picker != null) picker.refreshQueue();
+            }
+
+            @Override
+            public void onStatus(boolean connected) {
+                if (picker != null) picker.setOnline(connected);
             }
         });
         ctrlWS.connect();
@@ -708,6 +724,20 @@ public class MainActivity extends AppCompatActivity {
         if (ctrlWS == null) setupCtrlWS();
         else ctrlWS.connect();
         exec.execute(this::loadWelcome);
+        // 点歌面板可见时定时刷新队列/下一曲（WS 广播为主，轮询兜底）+ 自动隐藏计时
+        if (pickerTeamRunnable == null) {
+            pickerTeamRunnable = new Runnable() {
+                @Override
+                public void run() {
+                    if (picker != null) {
+                        if (picker.isShowing()) picker.refreshQueue();
+                        picker.hideControlsByTimeout();
+                    }
+                    ui.postDelayed(this, 3000);
+                }
+            };
+            ui.postDelayed(pickerTeamRunnable, 3000);
+        }
     }
 
     private void pollState() {
@@ -763,6 +793,7 @@ public class MainActivity extends AppCompatActivity {
         nextSong = ntitle;
         nextArtist = nartist;
         nextSongId = nid;
+        if (picker != null) picker.onPlaying(sid > 0, title, artist, userPaused);
         if (sid <= 0) {
             // 无播放歌曲（未点歌 / 切完最后一首）：随机开关开启则自动随机补一首，
             // 不依赖服务端 autoplay_random 设置（临时开关不保存，纯客户端行为）。
@@ -773,7 +804,9 @@ public class MainActivity extends AppCompatActivity {
             showIdle();
             tvInfo.setText("请点歌");
             playingSongId = -1;
+            userPaused = false;
             btnPlay.setText("暂停");
+            if (picker != null) picker.setPaused(false);
             cancelDirectWatchdog();
             cancelHlsWatchdog();
             if (core != null) {
@@ -934,6 +967,7 @@ public class MainActivity extends AppCompatActivity {
         ui.postDelayed(() -> {
             playingSongId = -1;
             pollState();
+            if (picker != null) picker.refreshQueue();
         }, 600);
     }
 
@@ -969,6 +1003,7 @@ public class MainActivity extends AppCompatActivity {
             voiceOriginal = !voiceOriginal;
         }
         btnVoice.setText(voiceOriginal ? "伴唱" : "原唱");
+        if (picker != null) picker.setVoice(voiceOriginal);
 
         // 音轨切换统一走内核原生切换，不换内核、不转码：
         // HLS(Media3) → TrackSelector 原位无缝切换；直连(VLC) → 源文件双音轨原生 setAudioTrack。
@@ -978,6 +1013,123 @@ public class MainActivity extends AppCompatActivity {
             reportVoiceSwitch(target);
         }
         sendState(); // 同步音轨状态给控制端（手机端原/伴唱高亮）
+    }
+
+    // ---------- 点歌面板（KtvPicker）回调 ----------
+
+    /** 点歌面板：切歌（直接走服务端下一首）。 */
+    void pickerNext() { postNext(); }
+
+    /** 点歌面板：重唱（回到开头继续播放）。 */
+    void pickerRepeat() { repeatLocal(); }
+
+    /** 点歌面板：播放/暂停按钮（与底部控制条同一个 togglePlayLocal）。 */
+    void pickerTogglePlay() { togglePlayLocal(); }
+
+    /** 点歌面板：原唱/伴唱切换（本地用户操作，上报服务端）。 */
+    void pickerSwitchVoice() { switchVoice("", true); }
+
+    /** 点歌面板：设置（服务器地址/播放模式等）。 */
+    void pickerOpenSettings() { showSettingsDialog(); }
+
+    /** 点歌面板：向服务端点歌（POST /api/queue）。成功后刷新队列；409 已在队列。 */
+    void pickerEnqueue(long songId, String nickname) {
+        exec.execute(() -> {
+            try {
+                JSONObject b = new JSONObject();
+                b.put("song_id", songId);
+                if (nickname != null && !nickname.isEmpty()) b.put("nickname", nickname);
+                Api.HttpResult r = Api.post("/api/queue", b);
+                if (r.code == 200) {
+                    ui.post(() -> { if (picker != null) { picker.toast("已点歌"); picker.refreshQueue(); } });
+                    pollState();
+                } else if (r.code == 409) {
+                    ui.post(() -> { if (picker != null) { picker.toast("这首歌已在队列中"); picker.refreshQueue(); } });
+                } else {
+                    String err = "点歌失败";
+                    try { err = new JSONObject(r.body).optString("error", err); } catch (Exception ignored) {
+                    }
+                    final String ferr = err;
+                    ui.post(() -> { if (picker != null) picker.toast(ferr); });
+                }
+            } catch (Exception e) {
+                ui.post(() -> { if (picker != null) picker.toast("点歌失败：无法连接服务器"); });
+            }
+        });
+    }
+
+    /** 点歌面板：队列置顶。 */
+    void pickerQueueTop(long queueId) {
+        exec.execute(() -> {
+            try {
+                Api.post("/api/queue/" + queueId + "/top", null);
+            } catch (Exception ignored) {
+            }
+            ui.post(() -> { if (picker != null) picker.refreshQueue(); });
+        });
+    }
+
+    /** 点歌面板：删除队列条目。 */
+    void pickerQueueDelete(long queueId) {
+        exec.execute(() -> {
+            try {
+                Api.delete("/api/queue/" + queueId);
+            } catch (Exception ignored) {
+            }
+            ui.post(() -> { if (picker != null) picker.refreshQueue(); });
+        });
+    }
+
+    /** 清空待唱队列（保留当前正在播放的一首）。 */
+    void pickerQueueClearWaiting() {
+        exec.execute(() -> {
+            try {
+                Api.HttpResult r = Api.get("/api/queue");
+                if (r.code == 200) {
+                    JSONArray arr = new JSONArray(r.body);
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.getJSONObject(i);
+                        if (!"playing".equals(o.optString("status"))) {
+                            Api.delete("/api/queue/" + o.optLong("queue_id"));
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            ui.post(() -> {
+                if (picker != null) { picker.toast("已清空待唱队列"); picker.refreshQueue(); }
+            });
+        });
+    }
+
+    /** 随机来一首：取曲库随机一首点歌（跳过已在队列的，最多试 8 次）。 */
+    void pickerRandomEnqueue() {
+        exec.execute(() -> {
+            try {
+                Api.HttpResult r = Api.get("/api/songs");
+                if (r.code == 200) {
+                    JSONArray arr = new JSONArray(r.body);
+                    int n = arr.length();
+                    if (n > 0) {
+                        for (int tries = 0; tries < 8; tries++) {
+                            long id = arr.getJSONObject((int) (Math.random() * n)).optLong("id", -1);
+                            if (id <= 0) continue;
+                            JSONObject b = new JSONObject();
+                            b.put("song_id", id);
+                            b.put("nickname", "随机播放");
+                            Api.HttpResult rr = Api.post("/api/queue", b);
+                            if (rr.code == 200) {
+                                ui.post(() -> { if (picker != null) { picker.toast("随机点歌成功"); picker.refreshQueue(); } });
+                                pollState();
+                                return;
+                            }
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            ui.post(() -> { if (picker != null) { picker.toast("随机点歌失败"); picker.refreshQueue(); } });
+        });
     }
 
     /** 上报音轨切换给服务端（仅本地用户操作时调用）。 */
@@ -1031,29 +1183,21 @@ public class MainActivity extends AppCompatActivity {
     // ---------- 悬浮控制层 ----------
 
     private void showControls() {
-        controlBar.setVisibility(View.VISIBLE);
-        controlBar.animate().alpha(1f).setDuration(200).start();
-        btnPlay.requestFocus();
-        resetHideTimer();
+        // 旧悬浮控制条已由 KtvPicker 的底部 dock 取代
     }
 
     private void hideControls() {
-        controlBar.animate().alpha(0f).setDuration(300).withEndAction(() -> {
-            controlBar.setVisibility(View.INVISIBLE);
-            controlBar.setAlpha(1f);
-        }).start();
+        // 旧悬浮控制条已由 KtvPicker 的底部 dock 取代
     }
 
     private void resetHideTimer() {
-        ui.removeCallbacks(hideRunnable);
-        ui.postDelayed(hideRunnable, HIDE_DELAY);
+        if (picker != null) picker.resetIdle();
     }
 
     /** 任意操作后调用：重置自动隐藏计时。 */
     private void touch() {
         markActive(); // 屏幕点击 = 有人在用
-        if (controlBar.getVisibility() != View.VISIBLE) showControls();
-        else resetHideTimer();
+        if (picker != null) picker.kick();
     }
 
     @Override
@@ -1062,6 +1206,8 @@ public class MainActivity extends AppCompatActivity {
             markActive(); // 遥控按键 = 有人在用
             switch (event.getKeyCode()) {
                 case KeyEvent.KEYCODE_BACK:
+                    // 点歌面板：先收面板 → 再收底部操作条 → 再隐藏 UI → 最后才退出确认
+                    if (picker != null && picker.handleBackKey()) return true;
                     showExitDialog();
                     return true;
                 case KeyEvent.KEYCODE_MENU:
@@ -1071,10 +1217,8 @@ public class MainActivity extends AppCompatActivity {
                 case KeyEvent.KEYCODE_DPAD_DOWN:
                 case KeyEvent.KEYCODE_DPAD_LEFT:
                 case KeyEvent.KEYCODE_DPAD_RIGHT:
-                    if (controlBar.getVisibility() != View.VISIBLE) {
-                        showControls();
-                        return true;
-                    }
+                    // 点歌面板接管遥控方向键（自动隐藏时唤回；唤回 dock；空间焦点导航）
+                    if (picker != null && picker.handleDpadKey(event.getKeyCode())) return true;
                     break;
                 default:
                     break;
@@ -1458,6 +1602,8 @@ public class MainActivity extends AppCompatActivity {
                         String url = v.startsWith("http") ? v : "http://" + v;
                         sp.edit().putString(KEY_SERVER, url).apply();
                         Api.base = url;
+                        serverReady = true;
+                        if (picker != null) picker.setServerReady(true);
                         restartPlayback();
                         Toast.makeText(this, "已保存，连接 " + url, Toast.LENGTH_SHORT).show();
                     } else if (!newMode.equals(oldMode) && playingSongId > 0) {
@@ -1696,6 +1842,7 @@ public class MainActivity extends AppCompatActivity {
         if (core != null) {
             core.stop();
         }
+        if (picker != null) picker.onServerChanged();
         start();
     }
 
@@ -1738,6 +1885,7 @@ public class MainActivity extends AppCompatActivity {
         ui.removeCallbacksAndMessages(null);
         cancelDirectWatchdog();
         cancelHlsWatchdog();
+        if (picker != null) picker.release();
         if (ctrlWS != null) ctrlWS.close();
         if (core != null) {
             core.release();

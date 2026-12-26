@@ -1,0 +1,57 @@
+name: Android APK 构建
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+    branches: ['main']
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-build.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 设置 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 设置 Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Gradle 缓存
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/**/*.gradle.kts', 'android/gradle/libs.versions.toml') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      # gradle.properties 里写死了本机 Windows 的 JDK 路径 D:/Program Files/.../jbr，
+      # 在 Linux runner 上不存在，用命令行 -Dorg.gradle.java.home 覆盖为 setup-java 的 JAVA_HOME。
+      - name: 构建 Debug APK（armv7 / arm64）
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon \
+            -Dorg.gradle.java.home="$JAVA_HOME" \
+            assembleArmv7Debug assembleArm64Debug
+
+      - name: 上传 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: jiayuektv-apk
+          path: |
+            android/app/build/outputs/apk/armv7/debug/*.apk
+            android/app/build/outputs/apk/arm64/debug/*.apk
+          if-no-files-found: error
