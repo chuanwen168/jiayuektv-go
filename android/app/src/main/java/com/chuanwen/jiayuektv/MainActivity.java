@@ -838,7 +838,7 @@ public class MainActivity extends AppCompatActivity {
             } catch (Exception ignored) {
             }
         }
-        }
+    }
 
     /** 按当前模式播放：HLS(Media3) 或 直连(directCore，默认 VLC)。 */
     private void playSong(long sid) {
