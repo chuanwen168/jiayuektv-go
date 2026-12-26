@@ -24,9 +24,8 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: 设置 Android SDK
-        uses: android-actions/setup-android@v3
-
+      # ubuntu runner 自带 Android SDK（/usr/local/lib/android/sdk，含 cmdline-tools），
+      # 不再用 android-actions/setup-android@v3：它会安装已下架的 "tools" 包导致失败。
       - name: Gradle 缓存
         uses: actions/cache@v4
         with:
@@ -43,6 +42,9 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
+          # runner 自带的 sdkmanager 版本号随镜像变化，按目录自动探测
+          SDKMANAGER=$(ls /usr/local/lib/android/sdk/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
           ./gradlew --no-daemon \
             -Dorg.gradle.java.home="$JAVA_HOME" \
             assembleArmv7Debug assembleArm64Debug
