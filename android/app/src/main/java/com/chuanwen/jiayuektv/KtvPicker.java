@@ -347,7 +347,8 @@ public class KtvPicker {
         TextView[] cnt = new TextView[1];
         p.addView(makeHead("点歌", cnt), llp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         pickerCnt = cnt[0];
-        pickerTitle = (TextView) ((LinearLayout) ((LinearLayout) p.getChildAt(0)).getChildAt(0)).getChildAt(0);
+        // makeHead 返回的 head（LinearLayout）第 0 个子 View 就是标题 TextView
+        pickerTitle = (TextView) ((LinearLayout) p.getChildAt(0)).getChildAt(0);
 
         // 搜索框
         searchInput = new EditText(act);
@@ -586,7 +587,8 @@ public class KtvPicker {
         queueBadge.setMinimumHeight(dp(18));
         LinearLayout.LayoutParams bglp = llp(LinearLayout.LayoutParams.WRAP_CONTENT, dp(18));
         bglp.leftMargin = dp(4);
-        ((LinearLayout) tabQueue.getChildAt(0)).addView(queueBadge, bglp);
+        // tabBtn 的子 View 只有标题 TextView，badge 直接加在 tabQueue(LinearLayout) 上
+        tabQueue.addView(queueBadge, bglp);
 
         LinearLayout.LayoutParams t1 = llp(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48));
         tabs.addView(tabSing, t1);
