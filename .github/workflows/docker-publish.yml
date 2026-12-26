@@ -9,9 +9,10 @@ on:
         default: '1.0.3'
   push:
     tags: ['v*']
+    branches: ['main']
 
 env:
-  IMG: ghcr.io/chuanwen168/jiayuektv-go
+  IMG: ghcr.io/pelico/jiayuektv-go
 
 jobs:
   build:
@@ -28,8 +29,10 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "ver=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
-          else
+          elif [ "${{ github.ref_type }}" = "tag" ]; then
             echo "ver=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "ver=latest" >> "$GITHUB_OUTPUT"
           fi
 
       - name: 安装 QEMU（多架构模拟）
@@ -50,8 +53,21 @@ jobs:
         with:
           context: .
           file: ./Dockerfile
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/amd64,linux/arm64,linux/arm/v7
           push: true
           tags: |
             ${{ env.IMG }}:${{ steps.ver.outputs.ver }}
             ${{ env.IMG }}:latest
+
+      # 仅 linux/arm/v7 的低功耗镜像：与上面的 latest 分开打 tag，
+      # 不覆盖多架构的 latest（否则 amd64/arm64 拉到的 latest 只有 arm/v7）。
+      - name: 构建并推送 ARMv7 低功耗镜像
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile.armv7
+          platforms: linux/arm/v7
+          push: true
+          tags: |
+            ${{ env.IMG }}:${{ steps.ver.outputs.ver }}-armv7
+            ${{ env.IMG }}:armv7

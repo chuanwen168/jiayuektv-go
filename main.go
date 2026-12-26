@@ -20,6 +20,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -57,6 +59,14 @@ func main() {
 	cfg = config.Load()
 	cfg.Resolve()
 
+	// 软内存上限（GOMEMLIMIT 语义）：让 Go 运行时在接近上限时更积极 GC，
+	// 仅对 armv7/低内存设备通过 MEMORY_LIMIT_MB 设置；0 表示不限制。
+	if cfg.MemoryLimitMB > 0 {
+		// 容器里若 runtime 未识别到 cgroup 限制，留一些余量给 ffmpeg 子进程。
+		debug.SetMemoryLimit(cfg.MemoryLimitMB << 20)
+		logger.Info("SERVER", fmt.Sprintf("已设置软内存上限 %dMB (debug.SetMemoryLimit)", cfg.MemoryLimitMB))
+	}
+
 	// 确保数据目录与封面目录存在。
 	for _, d := range []string{cfg.DataDir, filepath.Join(cfg.DataDir, "covers")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
@@ -77,7 +87,12 @@ func main() {
 	// 1.2.0：ADMIN_PASSWORD 环境变量预置管理员密码（仅首次未设密码时生效）。
 	adm.EnsureInitialPassword(cfg.AdminPassword)
 
-	h = hls.New(cfg.HLSDir, cfg.VAAPIDevice, cfg.HLSCacheMaxAgeDays, cfg.NVENCEnabled, cfg.TranscodeConcurrency)
+	h = hls.NewWithOptions(cfg.HLSDir, cfg.VAAPIDevice, cfg.HLSCacheMaxAgeDays, cfg.NVENCEnabled, cfg.TranscodeConcurrency, hls.Options{
+		X264Preset:      cfg.X264Preset,
+		X264CRF:         cfg.X264CRF,
+		X264Threads:     cfg.X264Threads,
+		TranscodeSerial: cfg.TranscodeSerial,
+	})
 	h.EnsureDir()
 	sc = &scanner.Scanner{MVDirs: cfg.MVDirs, MVNetDir: cfg.MVNetDir, RemoveHLS: h.Remove}
 	hub = ws.NewHub()
@@ -89,6 +104,10 @@ func main() {
 	srv := &http.Server{
 		Addr:    "0.0.0.0:" + cfg.Port,
 		Handler: mux,
+		// 超时：仅防慢速/僵死连接占满 goroutine 与文件描述符；
+		// WriteTimeout/ReadTimeout 不作用于流式响应（/stream、分片轮询内部自控）。
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 
 	// 启动扫描挪到监听之后异步触发：端口立刻开始监听，曲库随扫描推进逐步变长，
@@ -1716,6 +1735,14 @@ func serveFileWithHeaders(w http.ResponseWriter, path, contentType, cacheControl
 	_, _ = io.Copy(w, f)
 }
 
+// numCPU 返回可用核数（至少 1），供 ffmpeg -threads 使用。
+func numCPU() int {
+	if n := runtime.NumCPU(); n > 0 {
+		return n
+	}
+	return 1
+}
+
 // ---------- MV 直传兜底 ----------
 
 func handleStream(w http.ResponseWriter, r *http.Request) {
@@ -1831,6 +1858,7 @@ func streamSingleTrack(w http.ResponseWriter, r *http.Request, filepath string, 
 		// 视频轻转码强制正常 GOP（约 1s 一个关键帧），从请求位置精确起播。
 		args = append(args,
 			"-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+			"-threads", strconv.Itoa(numCPU()),
 			"-g", "30", "-keyint_min", "30", "-sc_threshold", "0",
 			"-c:a", "copy")
 	} else {

@@ -1,0 +1,42 @@
+# 家悦 K 歌 · ARMv7 (32 位) 低功耗小主机部署配置
+#
+# 适用：armv7l 小主机（无核显、内存 256MB~1GB），只跑软件转码。
+# 用法：
+#   1) 在包含本文件的目录执行：
+#        docker compose -f docker-compose.armv7.yml up -d
+#   2) 浏览器访问 http://设备IP:8086
+#
+# 默认参数已按 armv7 压到最省内存：并发 1、音视频串行、libx264 -threads 1、
+# preset superfast、GOMEMLIMIT 160MB。内存更小(256MB)可把 MEMORY_LIMIT_MB
+# 降到 96~128；内存更大(1GB+)可把 TRANSCODE_CONCURRENCY 提到 2。
+
+services:
+  jiayue-ktv:
+    image: ghcr.io/pelico/jiayuektv-go:armv7
+    container_name: jiayue-ktv-go
+    restart: unless-stopped
+    network_mode: bridge
+    ports:
+      - "8086:8080"
+    environment:
+      - TZ=Asia/Shanghai
+      - PORT=8080
+      - DATA_DIR=/data
+      - MV_DIR=/mv
+      - MV_NET_DIR=/mv-net
+      - SINGER_DIR=/singer
+      - ADMIN_PASSWORD=admin888
+      - HLS_CACHE_MAX_AGE_DAYS=3
+      - NVENC_ENABLE=off
+      # ---- armv7 低功耗转码参数 ----
+      - TRANSCODE_CONCURRENCY=1
+      - TRANSCODE_SERIAL=1
+      - X264_THREADS=1
+      - X264_PRESET=superfast
+      - X264_CRF=23
+      - MEMORY_LIMIT_MB=160
+    volumes:
+      - ./data:/data
+      - ./mv:/mv
+      - ./mv-net:/mv-net
+      - ./singer:/singer

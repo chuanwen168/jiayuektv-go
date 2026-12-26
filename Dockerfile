@@ -19,8 +19,14 @@ RUN go env -w GOFLAGS=-mod=mod GOPROXY=https://goproxy.cn,direct GOSUMDB=off && 
     go mod download
 
 # 复制源码并静态编译（modernc.org/sqlite 为纯 Go 实现，无需 CGO）。
+# GOOS/GOARCH/GOARM 由 buildx 按目标平台注入（amd64 / arm64 / arm/v7），
+# 这样同一份 Dockerfile 可在 linux/amd64,linux/arm64,linux/arm/v7 三平台复用。
+ARG TARGETOS
+ARG TARGETARCH
+ARG TARGETVARIANT
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o ktv-server .
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} GOARM=${TARGETVARIANT#v} \
+    go build -trimpath -ldflags="-s -w" -o ktv-server .
 
 # ---------- 运行阶段 ----------
 FROM debian:bookworm-slim

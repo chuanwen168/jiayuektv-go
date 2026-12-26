@@ -61,12 +61,21 @@ type WaitTimeoutError struct{}
 
 func (e *WaitTimeoutError) Error() string { return "等待分片生成超时" }
 
+// Options 是 armv7/低功耗设备改造项，零值即保持上游默认行为。
+type Options struct {
+	X264Preset      string // libx264 预设，空=veryfast
+	X264CRF         string // libx264 CRF，空=20
+	X264Threads     int    // libx264 -threads，0=ffmpeg 自动
+	TranscodeSerial bool   // 视频轨与各音频轨串行转码（单任务内只跑 1 个 ffmpeg 进程）
+}
+
 // HLS 持有转码所需配置与运行时状态。
 type HLS struct {
 	Dir         string // HLS 缓存根目录
 	VAAPIDevice string
 	MaxAgeDays  int
 	NVENC       string // auto|on|off，NVIDIA NVENC 硬件编码开关（1.2.0）
+	Opts        Options
 
 	vaapiMu    sync.Mutex
 	vaapiState *bool // nil=尚未探测，true/false=已探测结果
@@ -92,8 +101,19 @@ var vaapiDeviceCandidates = []string{"/dev/dri/renderD128", "/dev/dri/renderD129
 var TranscodeSem chan struct{}
 
 func New(dir, vaapiDevice string, maxAgeDays int, nvenc string, transcodeConcurrency int) *HLS {
+	return NewWithOptions(dir, vaapiDevice, maxAgeDays, nvenc, transcodeConcurrency, Options{})
+}
+
+// NewWithOptions 同 New，并接收 armv7/低功耗设备的转码参数。
+func NewWithOptions(dir, vaapiDevice string, maxAgeDays int, nvenc string, transcodeConcurrency int, opts Options) *HLS {
 	if nvenc == "" {
 		nvenc = "auto"
+	}
+	if opts.X264Preset == "" {
+		opts.X264Preset = "veryfast"
+	}
+	if opts.X264CRF == "" {
+		opts.X264CRF = "20"
 	}
 	if transcodeConcurrency > 0 {
 		TranscodeSem = make(chan struct{}, transcodeConcurrency)
@@ -103,6 +123,7 @@ func New(dir, vaapiDevice string, maxAgeDays int, nvenc string, transcodeConcurr
 		VAAPIDevice: vaapiDevice,
 		MaxAgeDays:  maxAgeDays,
 		NVENC:       nvenc,
+		Opts:        opts,
 		building:    make(map[int64]struct{}),
 		buildErrors: make(map[int64]error),
 	}
@@ -555,11 +576,17 @@ func (h *HLS) buildVideoRendition(src, dir, songTag string, songID int64) error 
 	// Tier 3：纯软件编码兜底（AV1/H265 源转码后码率会明显高于原片，限制输出
 	// 码率避免安卓端解码/局域网传输压力过大导致起播卡顿）
 	t3 := time.Now()
-	args := append(append([]string{}, common...), []string{
-		"-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+	x264 := []string{
+		"-c:v", "libx264", "-preset", h.Opts.X264Preset, "-crf", h.Opts.X264CRF,
+	}
+	if h.Opts.X264Threads > 0 {
+		x264 = append(x264, "-threads", strconv.Itoa(h.Opts.X264Threads))
+	}
+	x264 = append(x264,
 		"-b:v", "4000k", "-maxrate", "6000k", "-bufsize", "9000k",
 		"-g", "48", "-sc_threshold", "0", "-pix_fmt", "yuv420p",
-	}...)
+	)
+	args := append(append([]string{}, common...), x264...)
 	args = append(args, out...)
 	if err := runFFmpegFor(songID, args...); err != nil {
 		return err
@@ -652,7 +679,25 @@ func (h *HLS) buildHLS(song *db.Song, dir string) error {
 	}
 	t0 := time.Now()
 
-	logger.Info("TRANSCODE", fmt.Sprintf("%s 开始转码，共 %d 条音轨%s", songTag, tc, map[bool]string{true: "（1=原唱, 2=伴唱）", false: ""}[tc >= 2]))
+	logger.Info("TRANSCODE", fmt.Sprintf("%s 开始转码，共 %d 条音轨%s%s", songTag, tc, map[bool]string{true: "（1=原唱, 2=伴唱）", false: ""}[tc >= 2], map[bool]string{true: "，串行模式", false: ""}[h.Opts.TranscodeSerial]))
+
+	if h.Opts.TranscodeSerial {
+		// 串行模式：视频轨 → 各音频轨依次执行，单任务内同一时刻只有 1 个 ffmpeg 进程，
+		// 避免 armv7/低内存设备上多进程并发导致内存峰值翻倍触发 OOM。
+		if err := h.buildVideoRendition(src, dir, songTag, song.ID); err != nil {
+			logger.Error("TRANSCODE", fmt.Sprintf("%s 转码失败，总耗时 %dms，原因: %s", songTag, time.Since(t0).Milliseconds(), lastLine(err.Error())))
+			return err
+		}
+		for t := int64(0); t < tc; t++ {
+			if err := h.buildAudioRendition(src, dir, t, songTag, song.ID); err != nil {
+				logger.Error("TRANSCODE", fmt.Sprintf("%s 转码失败，总耗时 %dms，原因: %s", songTag, time.Since(t0).Milliseconds(), lastLine(err.Error())))
+				return err
+			}
+		}
+		_ = os.WriteFile(h.completeMarkerPath(song.ID), []byte(fmt.Sprintf("%d|%d", CacheVersion, time.Now().UnixMilli())), 0o644)
+		logger.Info("TRANSCODE", fmt.Sprintf("%s 全部轨道转码完成，总耗时 %dms", songTag, time.Since(t0).Milliseconds()))
+		return nil
+	}
 
 	var wg sync.WaitGroup
 	errCh := make(chan error, 1+int(tc))

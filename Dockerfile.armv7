@@ -1,0 +1,57 @@
+# 家悦 K 歌 · ARMv7 (32 位) 服务端镜像
+#
+# 适用：armv7l 小主机 / 旧盒子 / 树莓派 2/3 32 位系统等（无 VAAPI 核显、内存通常 256MB~1GB）。
+# 与上游 Dockerfile 的差异：
+#   - 构建层固定 GOARCH=arm GOARM=7（buildx 在 linux/arm/v7 平台下无需额外参数也能产出）；
+#   - 默认环境变量把转码压到最省内存：TRANSCODE_CONCURRENCY=1、TRANSCODE_SERIAL=1、
+#     X264_THREADS=1、X264_PRESET=superfast、MEMORY_LIMIT_MB=160；
+#   - 运行层用 arm32v7/debian:bookworm-slim（Debian 官方 armhf 移植）。
+
+# ---------- 构建阶段 ----------
+FROM golang:1.27-bookworm AS builder
+
+WORKDIR /build
+
+COPY go.mod go.sum ./
+RUN go env -w GOFLAGS=-mod=mod GOPROXY=https://goproxy.cn,direct GOSUMDB=off && \
+    go mod download
+
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 \
+    go build -trimpath -ldflags="-s -w" -o ktv-server .
+
+# ---------- 运行阶段 ----------
+FROM arm32v7/debian:bookworm-slim
+
+RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources
+
+# armv7 无 VAAPI/NVENC 可用的 ffmpeg 编码器，软件编码走 libx264。
+# 不装 va-driver-all/vainfo 以减小体积；ffmpeg 已带 libx264。
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ffmpeg ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY --from=builder /build/ktv-server .
+COPY web ./web
+
+ENV DATA_DIR=/data
+ENV MV_DIR=/mv
+ENV MV_NET_DIR=/mv-net
+ENV SINGER_DIR=/singer
+ENV PORT=8080
+
+# armv7 低功耗默认值（均可用 docker run -e 覆盖）
+ENV TRANSCODE_CONCURRENCY=1
+ENV TRANSCODE_SERIAL=1
+ENV X264_THREADS=1
+ENV X264_PRESET=superfast
+ENV X264_CRF=23
+ENV MEMORY_LIMIT_MB=160
+ENV NVENC_ENABLE=off
+
+EXPOSE 8080
+VOLUME ["/data", "/mv", "/mv-net", "/singer"]
+
+CMD ["./ktv-server"]

@@ -24,6 +24,12 @@ type Config struct {
 	SingerDirs         []string // 1.0.4：歌手头像目录列表（SINGER_DIR 冒号分隔）
 	NVENCEnabled       string   // 1.2.0：NVIDIA NVENC 硬件编码开关，auto|on|off，默认 auto
 	TranscodeConcurrency int    // 1.0.4：同时最多允许的 ffmpeg 转码任务数（HLS 转码 + 直连转码共用），按 CPU 核心数自动计算
+	// 以下为 armv7/低功耗设备改造项（均可通过环境变量覆盖，默认值与上游一致）。
+	X264Preset     string // Tier3 libx264 预设，默认 veryfast
+	X264CRF        string // Tier3 libx264 CRF，默认 20
+	X264Threads    int    // Tier3 libx264 线程数（-threads），0=ffmpeg 自动按核数
+	TranscodeSerial bool  // 1=视频轨与各音频轨串行转码（单任务内只跑 1 个 ffmpeg 进程）
+	MemoryLimitMB  int64  // 软内存上限（debug.SetMemoryLimit），0=不设置
 }
 
 func Load() *Config {
@@ -42,7 +48,14 @@ func Load() *Config {
 		SingerDir:          singerDirs[0],
 		SingerDirs:         singerDirs,
 		NVENCEnabled:       getEnv("NVENC_ENABLE", "auto"),
-		TranscodeConcurrency: 0, // 始终按 CPU 核心数自动计算（1.0.4，不再支持环境变量覆盖）
+		// 1.0.4 起默认仍按 CPU 核心数自动计算；armv7/低功耗设备用 TRANSCODE_CONCURRENCY=1 限制并发，
+		// 避免多房间同时切歌把 CPU 与内存打满。
+		TranscodeConcurrency: getEnvInt("TRANSCODE_CONCURRENCY", 0),
+		X264Preset:           getEnv("X264_PRESET", "veryfast"),
+		X264CRF:              getEnv("X264_CRF", "20"),
+		X264Threads:          getEnvInt("X264_THREADS", 0),
+		TranscodeSerial:      getEnvInt("TRANSCODE_SERIAL", 0) != 0,
+		MemoryLimitMB:        int64(getEnvInt("MEMORY_LIMIT_MB", 0)),
 	}
 }
 
