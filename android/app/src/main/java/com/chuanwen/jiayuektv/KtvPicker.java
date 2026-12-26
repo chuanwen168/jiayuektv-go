@@ -235,7 +235,11 @@ public class KtvPicker {
                 lp.height = h;
                 panelWrap.setLayoutParams(lp);
             }
+            updatePaneReserve(); // topBar/dock 布局完成后取实测高度
         });
+        // topBar/dock 自身首次布局后也要同步一次预留高度
+        topBar.post(this::updatePaneReserve);
+        dock.post(this::updatePaneReserve);
 
         refreshDockLabels();
         // 初始：顶栏+底部 dock 可见（与原型一致），10s 后自动隐藏
@@ -305,9 +309,8 @@ public class KtvPicker {
 
         buildPickerPane();
         buildQueuePane();
-        // 面板上下各留出顶栏/底部 dock 的高度，避免标题行和「清空队列/随机来一首」被遮挡
-        int topReserve = dp(56);
-        int dockReserve = dp(70);
+        // 面板上下留出顶栏/底部 dock 的高度（按实际测量值，不用写死 dp）：
+        // 顶栏盖住的标题行、底部盖住的「清空队列/随机来一首」都不会再被遮挡
         pickerPane.setPadding(0, topReserve, 0, dockReserve);
         queuePane.setPadding(0, topReserve, 0, dockReserve);
         panelWrap.addView(pickerPane, new FrameLayout.LayoutParams(
@@ -315,6 +318,22 @@ public class KtvPicker {
         panelWrap.addView(queuePane, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         queuePane.setVisibility(View.GONE);
+    }
+
+    /** 面板顶部/底部需避让的像素高度（取 topBar/dock 实际测量值+间距；未测量时用兜底值）。 */
+    private int topReserve, dockReserve;
+    private void updatePaneReserve() {
+        int top = topBar != null && topBar.getHeight() > 0 ? topBar.getHeight() : dp(50);
+        int bottom = dock != null && dock.getHeight() > 0 ? dock.getHeight() : dp(66);
+        // 前后各留 4dp 空隙，避免贴着胶囊/按钮边缘
+        top += dp(4);
+        bottom += dp(4);
+        if (top != topReserve || bottom != dockReserve) {
+            topReserve = top;
+            dockReserve = bottom;
+            if (pickerPane != null) pickerPane.setPadding(0, topReserve, 0, dockReserve);
+            if (queuePane != null) queuePane.setPadding(0, topReserve, 0, dockReserve);
+        }
     }
 
     private LinearLayout makePane() {
@@ -329,7 +348,7 @@ public class KtvPicker {
         LinearLayout head = new LinearLayout(act);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(dp(16), dp(12), dp(12), dp(8));
+        head.setPadding(dp(16), dp(8), dp(12), dp(6));
         TextView t = tv(title, C_TXT, 16, true);
         head.addView(t);
         TextView cnt = tv("", C_DIM, 11, false);
@@ -365,10 +384,10 @@ public class KtvPicker {
         searchInput.setBackgroundResource(R.drawable.bg_picker_search);
         searchInput.setPadding(dp(13), dp(8), dp(13), dp(8));
         searchInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        LinearLayout.LayoutParams slp = llp(LinearLayout.LayoutParams.MATCH_PARENT, dp(44));
+        LinearLayout.LayoutParams slp = llp(LinearLayout.LayoutParams.MATCH_PARENT, dp(38));
         slp.leftMargin = dp(14);
         slp.rightMargin = dp(14);
-        slp.bottomMargin = dp(8);
+        slp.bottomMargin = dp(6);
         p.addView(searchInput, slp);
         searchInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
@@ -386,30 +405,34 @@ public class KtvPicker {
         chipsScroll.setFocusable(false);
         chipsRow = new LinearLayout(act);
         chipsRow.setOrientation(LinearLayout.HORIZONTAL);
-        chipsRow.setPadding(dp(14), 0, dp(14), dp(8));
+        chipsRow.setPadding(dp(14), 0, dp(14), dp(6));
         chipsScroll.addView(chipsRow, new HorizontalScrollView.LayoutParams(
                 HorizontalScrollView.LayoutParams.WRAP_CONTENT, HorizontalScrollView.LayoutParams.WRAP_CONTENT));
         p.addView(chipsScroll, llp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        // 列表
+        // ListView 权重区：列表或空态提示共用同一块剩余高度（两者互斥显示，不能让空态也占权重把高度对半分）
+        FrameLayout listArea = new FrameLayout(act);
         songList = makeListView();
-        p.addView(songList, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        listArea.addView(songList, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         songEmpty = tv("", C_MUTE, 13, false);
         songEmpty.setGravity(Gravity.CENTER);
         songEmpty.setPadding(dp(20), dp(20), dp(20), dp(20));
         songEmpty.setVisibility(View.GONE);
-        p.addView(songEmpty, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        listArea.addView(songEmpty, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        p.addView(listArea, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // 分页条
         LinearLayout pager = new LinearLayout(act);
         pager.setOrientation(LinearLayout.HORIZONTAL);
         pager.setGravity(Gravity.CENTER_VERTICAL);
-        pager.setPadding(dp(14), dp(4), dp(14), dp(10));
-        pagerPrev = smallBtn("上一页", R.drawable.sel_pbtn, C_TXT, dp(0), dp(34));
+        pager.setPadding(dp(14), dp(2), dp(14), dp(6));
+        pagerPrev = smallBtn("上一页", R.drawable.sel_pbtn, C_TXT, dp(0), dp(28));
         pagerPrev.setPadding(dp(14), 0, dp(14), 0);
         pagerInfo = tv("1/1", C_DIM, 12, false);
         pagerInfo.setPadding(dp(12), 0, dp(12), 0);
-        pagerNext = smallBtn("下一页", R.drawable.sel_pbtn, C_TXT, dp(0), dp(34));
+        pagerNext = smallBtn("下一页", R.drawable.sel_pbtn, C_TXT, dp(0), dp(28));
         pagerNext.setPadding(dp(14), 0, dp(14), 0);
         pagerPrev.setOnClickListener(v -> { kick(); usingTouch = true; if (pageIndex > 0) { pageIndex--; showPage(); } });
         pagerNext.setOnClickListener(v -> { kick(); usingTouch = true; if ((pageIndex + 1) * PAGE_SIZE < visible.size()) { pageIndex++; showPage(); } });
@@ -448,15 +471,15 @@ public class KtvPicker {
 
         LinearLayout actions = new LinearLayout(act);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setPadding(dp(14), dp(10), dp(14), dp(14));
-        btnClearQueue = smallBtn("清空队列", R.drawable.sel_pbtn, 0xFFFF8FB8, dp(0), dp(38));
+        actions.setPadding(dp(14), dp(8), dp(14), dp(10));
+        btnClearQueue = smallBtn("清空队列", R.drawable.sel_pbtn, 0xFFFF8FB8, dp(0), dp(34));
         btnClearQueue.setTextColor(0xFFFF8FB8);
-        btnRandom = smallBtn("随机来一首", R.drawable.sel_pbtn, C_TXT, dp(0), dp(38));
+        btnRandom = smallBtn("随机来一首", R.drawable.sel_pbtn, C_TXT, dp(0), dp(34));
         btnClearQueue.setOnClickListener(v -> { kick(); usingTouch = true; act.pickerQueueClearWaiting(); });
         btnRandom.setOnClickListener(v -> { kick(); usingTouch = true; act.pickerRandomEnqueue(); });
-        LinearLayout.LayoutParams q1 = llp(0, dp(38));
+        LinearLayout.LayoutParams q1 = llp(0, dp(34));
         q1.weight = 1f;
-        LinearLayout.LayoutParams q2 = llp(0, dp(38));
+        LinearLayout.LayoutParams q2 = llp(0, dp(34));
         q2.weight = 1f;
         q2.leftMargin = dp(8);
         actions.addView(btnClearQueue, q1);
@@ -1124,7 +1147,7 @@ public class KtvPicker {
             b.setPadding(dp(12), 0, dp(12), 0);
             b.setFocusable(true);
             b.setFocusableInTouchMode(false);
-            LinearLayout.LayoutParams lp = llp(LinearLayout.LayoutParams.WRAP_CONTENT, dp(30));
+            LinearLayout.LayoutParams lp = llp(LinearLayout.LayoutParams.WRAP_CONTENT, dp(26));
             if (i > 0) lp.leftMargin = dp(6);
             b.setOnClickListener(v -> {
                 usingTouch = true;
@@ -1246,13 +1269,13 @@ public class KtvPicker {
 
             LinearLayout wrap = new LinearLayout(act);
             wrap.setOrientation(LinearLayout.VERTICAL);
-            wrap.setPadding(0, dp(4), 0, dp(4));
+            wrap.setPadding(0, dp(2), 0, dp(2));
 
             final LinearLayout card = new LinearLayout(act);
             card.setOrientation(LinearLayout.HORIZONTAL);
             card.setGravity(Gravity.CENTER_VERTICAL);
             card.setBackgroundResource(R.drawable.sel_pitem);
-            card.setPadding(dp(10), dp(8), dp(10), dp(8));
+            card.setPadding(dp(10), dp(6), dp(10), dp(6));
             card.setFocusable(true);
             card.setFocusableInTouchMode(false);
             card.setClickable(true);
@@ -1277,7 +1300,7 @@ public class KtvPicker {
             TextView cover = tv("♫", 0xCCFFFFFF, 20, true);
             cover.setGravity(Gravity.CENTER);
             cover.setBackgroundResource(R.drawable.bg_pbadge);
-            card.addView(cover, llp(dp(46), dp(46)));
+            card.addView(cover, llp(dp(38), dp(38)));
 
             // 信息
             LinearLayout info = new LinearLayout(act);
@@ -1496,12 +1519,12 @@ public class KtvPicker {
 
             LinearLayout wrap = new LinearLayout(act);
             wrap.setOrientation(LinearLayout.VERTICAL);
-            wrap.setPadding(0, dp(4), 0, dp(4));
+            wrap.setPadding(0, dp(2), 0, dp(2));
             LinearLayout card = new LinearLayout(act);
             card.setOrientation(LinearLayout.HORIZONTAL);
             card.setGravity(Gravity.CENTER_VERTICAL);
             card.setBackgroundResource(playing ? R.drawable.bg_qcard_playing : R.drawable.bg_qcard);
-            card.setPadding(dp(10), dp(8), dp(10), dp(8));
+            card.setPadding(dp(10), dp(6), dp(10), dp(6));
             card.setFocusable(true);
             card.setFocusableInTouchMode(false);
             card.setClickable(true);
