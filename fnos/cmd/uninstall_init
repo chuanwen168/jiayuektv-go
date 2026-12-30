@@ -1,0 +1,9 @@
+#!/bin/bash
+
+### 卸载前：杀掉可能残留的服务进程，释放 8086 端口，避免卸载后端口仍被占用。
+### 只负责停进程，不做任何数据清理（数据清理由 uninstall_callback 按卸载向导选择执行）。
+### 覆盖 x86/arm 两种二进制名。
+pkill -f "ktv-server-linux-" 2>/dev/null || true
+sleep 1
+pkill -9 -f "ktv-server-linux-" 2>/dev/null || true
+exit 0

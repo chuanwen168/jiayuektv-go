@@ -1,0 +1,56 @@
+[
+  {
+    "stepTitle": "曲库配置",
+    "items": [
+      {
+        "type": "text",
+        "field": "mv_dir",
+        "label": "本地曲库目录（绝对路径）",
+        "initValue": "/vol1/1000/mv"
+      },
+      {
+        "type": "text",
+        "field": "mv_net_dir",
+        "label": "网盘曲库目录（可留空）",
+        "initValue": ""
+      },
+      {
+        "type": "text",
+        "field": "singer_dir",
+        "label": "歌手头像目录（可留空；自定义目录需先在飞牛「文件访问授权」中授权本应用可访问）",
+        "initValue": ""
+      }
+    ]
+  },
+  {
+    "stepTitle": "服务设置",
+    "items": [
+      {
+        "type": "text",
+        "field": "port",
+        "label": "服务端口",
+        "initValue": "8086"
+      },
+      {
+        "type": "password",
+        "field": "admin_password",
+        "label": "曲库管理密码（首次安装生效）"
+      },
+      {
+        "type": "text",
+        "field": "cache_days",
+        "label": "HLS 转码缓存保留天数",
+        "initValue": "3"
+      }
+    ]
+  },
+  {
+    "stepTitle": "安装说明",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "网盘曲库目录：如使用网盘挂载曲库，填写其绝对路径；不用可留空。歌手头像目录：建议留空，默认使用共享目录 /vol2/@appshare/jiayuektv/singer（把 歌手名.jpg/png 头像放进去即可，应用自动有权限）；如填写自定义目录，该目录必须在飞牛「系统设置 → 应用 → 文件访问授权」中授权给本应用，否则头像将加载不出（自定义目录不可用时会自动回退默认目录兜底）。本应用使用飞牛系统自带 ffmpeg 进行 HLS 转码（系统通常已内置；如缺失需自行安装 ffmpeg）。安装完成后打开「家悦K歌」即可访问播放端大屏；点歌台入口为 /pad/，曲库管理为 /admin/（密码为上面设置的管理密码）。"
+      }
+    ]
+  }
+]

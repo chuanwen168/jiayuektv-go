@@ -1,0 +1,296 @@
+#!/bin/bash
+
+# 环境变量兜底：部分 fnOS 版本/安装方式可能不注入 TRIM_* 变量，
+# 为空时自动落到应用安装目录，保证数据目录始终可写、服务可启动。
+APPDEST="${TRIM_APPDEST:-$(cd "$(dirname "$0")/.." && pwd)}"
+PKGVAR="${TRIM_PKGVAR:-${APPDEST}/data}"
+PKGETC="${TRIM_PKGETC:-${PKGVAR}/etc}"
+
+LOG_FILE="${PKGVAR}/info.log"
+PID_FILE="${PKGVAR}/app.pid"
+# 目录解析状态快照：状态未变化时不重复打印诊断日志
+STATE_FILE="${PKGVAR}/dir_state"
+SERVER=""
+# 按 CPU 架构选择服务二进制：x86_64→amd64，aarch64/arm64→arm64。
+ARCH="$(uname -m 2>/dev/null)"
+if [ "${ARCH}" = "aarch64" ] || [ "${ARCH}" = "arm64" ]; then
+    SERVER="${APPDEST}/ktv-server-linux-arm64"
+else
+    SERVER="${APPDEST}/ktv-server-linux-amd64"
+fi
+CONF_FILE="${PKGETC}/config.conf"
+
+log_msg() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "${LOG_FILE}"
+}
+
+# 默认值（config.conf 不存在或缺项时使用）
+PORT="8086"
+MV_DIR="/vol1/1000/mv"
+MV_NET_DIR=""
+SINGER_DIR=""
+ADMIN_PASSWORD="admin888"
+CACHE_DAYS="3"
+
+# 解析安装配置与曲库/头像目录，只在真正要启动服务前调用一次。
+# 说明：飞牛会以固定间隔（约 30 秒）反复调用本脚本做存活探测（start/status），
+# 这段逻辑原先写在脚本顶层，导致每次探测都重新探测目录并打印一遍诊断；
+# 目录长期不可用时就会持续刷 "MV_DIR fallback"/"SINGER_DIR 目录可访问"，纯属日志噪音。
+# 现在改为：仅启动时解析；结果写入 STATE_FILE，状态未变化则不重复打印。
+prepare_dirs() {
+    # 配置文件不存在时自动生成一份默认配置（手动安装 fpk 可能不触发安装向导），
+    # 默认曲库优先取用户授权的第一个目录（TRIM_DATA_ACCESSIBLE_PATHS），
+    # 用户可随时 SSH 修改该文件后重启应用生效。
+    if [ ! -f "${CONF_FILE}" ]; then
+        DEFAULT_MV_DIR=""
+        if [ -n "${TRIM_DATA_ACCESSIBLE_PATHS}" ]; then
+            DEFAULT_MV_DIR="${TRIM_DATA_ACCESSIBLE_PATHS%%:*}"
+        fi
+        DEFAULT_MV_DIR="${DEFAULT_MV_DIR:-/vol1/1000/mv}"
+        mkdir -p "${PKGETC}" 2>> "${LOG_FILE}"
+        cat > "${CONF_FILE}" <<EOF
+PORT="8086"
+MV_DIR="${DEFAULT_MV_DIR}"
+MV_NET_DIR=""
+SINGER_DIR=""
+ADMIN_PASSWORD="admin888"
+CACHE_DAYS="3"
+EOF
+        log_msg "Generated default config: ${CONF_FILE} (MV_DIR=${DEFAULT_MV_DIR})"
+    fi
+    # 读取安装配置：可读则加载；不可读/加载失败时自动兜底到用户授权目录。
+    if [ -r "${CONF_FILE}" ]; then
+        . "${CONF_FILE}" 2>> "${LOG_FILE}" || log_msg "WARN: source config failed, use fallback"
+    fi
+
+    # 曲库目录：区分「未配置 / 目录不存在 / 存在但不可读（未授权）」三种情况，
+    # 后两者都兜底到用户授权的第一个目录，并把原因写进日志，便于直接定位是配置错还是授权没做。
+    MV_PROBLEM=""
+    if [ -z "${MV_DIR}" ]; then
+        MV_PROBLEM="为空"
+    elif [ ! -d "${MV_DIR}" ]; then
+        MV_PROBLEM="不存在或不可访问（未授权时同样无法 stat 到此目录）"
+    elif [ ! -r "${MV_DIR}" ]; then
+        MV_PROBLEM="不可读（未在飞牛「文件访问授权」中授权给本应用）"
+    fi
+    MV_LOG=""
+    if [ -n "${MV_PROBLEM}" ]; then
+        if [ -n "${TRIM_DATA_ACCESSIBLE_PATHS}" ]; then
+            MV_DIR="${TRIM_DATA_ACCESSIBLE_PATHS%%:*}"
+            MV_LOG="MV_DIR fallback to authorized path: ${MV_DIR}（配置值${MV_PROBLEM}）"
+        else
+            MV_LOG="WARN: MV_DIR 不可用（配置值${MV_PROBLEM}）: ${MV_DIR}"
+        fi
+    fi
+
+    # 歌手头像目录：统一 singer 子目录结构——@appshare/jiayuektv/singer（resource 已建 @appshare/jiayuektv，
+    # 属主即应用用户，可在此建子目录）+ @appdata/singer 兜底。
+    # 用户填写了自定义目录时，把默认两个目录追加为兜底（用户目录在前按顺序查找），
+    # 避免用户目录未授权/未挂载/权限不足时头像全部加载不出。
+    DEFAULT_SINGER_SHARE="/vol2/@appshare/jiayuektv/singer"
+    DEFAULT_SINGER_DATA="${PKGVAR}/singer"
+    mkdir -p "${DEFAULT_SINGER_SHARE}" "${DEFAULT_SINGER_DATA}" 2>> "${LOG_FILE}"
+    # 自动探测：与曲库同级的 singer 目录（常见部署约定：audio/mv + audio/singer）。
+    # 用户未配置 SINGER_DIR 时直接采用；已配置时作为追加兜底，不覆盖用户设置。
+    AUTO_SINGER=""
+    if [ -n "${MV_DIR}" ] && [ "${MV_DIR#/}" != "${MV_DIR}" ]; then
+        AUTO_SINGER="$(dirname "${MV_DIR}")/singer"
+    fi
+    SINGER_LOG=""
+    if [ -z "${SINGER_DIR}" ]; then
+        if [ -n "${AUTO_SINGER}" ] && [ -d "${AUTO_SINGER}" ]; then
+            SINGER_DIR="${AUTO_SINGER}:${DEFAULT_SINGER_SHARE}:${DEFAULT_SINGER_DATA}"
+            SINGER_LOG="SINGER_DIR 自动识别曲库同级目录: ${AUTO_SINGER}
+"
+        else
+            SINGER_DIR="${DEFAULT_SINGER_SHARE}:${DEFAULT_SINGER_DATA}"
+        fi
+    else
+        # 去重后追加曲库同级目录与默认目录兜底（用户配置保持在前优先查找）
+        if [ -n "${AUTO_SINGER}" ] && [ -d "${AUTO_SINGER}" ]; then
+            case ":${SINGER_DIR}:" in
+                *":${AUTO_SINGER}:"*) ;;
+                *) SINGER_DIR="${SINGER_DIR}:${AUTO_SINGER}" ;;
+            esac
+        fi
+        case ":${SINGER_DIR}:" in
+            *":${DEFAULT_SINGER_SHARE}:"*) ;;
+            *) SINGER_DIR="${SINGER_DIR}:${DEFAULT_SINGER_SHARE}" ;;
+        esac
+        case ":${SINGER_DIR}:" in
+            *":${DEFAULT_SINGER_DATA}:"*) ;;
+            *) SINGER_DIR="${SINGER_DIR}:${DEFAULT_SINGER_DATA}" ;;
+        esac
+    fi
+
+    # 逐目录可读性检测（冒号分隔逐个取，兼容含空格路径），结果先收集，状态变化时才输出。
+    SINGER_STATE=""
+    SINGER_CHECK="${SINGER_DIR}"
+    while [ -n "${SINGER_CHECK}" ]; do
+        d="${SINGER_CHECK%%:*}"
+        if [ "${SINGER_CHECK}" = "${d}" ]; then
+            SINGER_CHECK=""
+        else
+            SINGER_CHECK="${SINGER_CHECK#*:}"
+        fi
+        [ -z "${d}" ] && continue
+        if [ -d "${d}" ] && [ -r "${d}" ]; then
+            SINGER_LOG="${SINGER_LOG}SINGER_DIR 目录可访问: ${d}
+"
+            SINGER_STATE="${SINGER_STATE}ok:${d};"
+        else
+            SINGER_LOG="${SINGER_LOG}WARN: SINGER_DIR 目录不存在或不可读: ${d}（该目录下歌手头像将无法加载，请检查目录是否存在及是否已在飞牛「文件访问授权」中授权给本应用）
+"
+            SINGER_STATE="${SINGER_STATE}bad:${d};"
+        fi
+    done
+
+    # 与上次状态比对：一致则静默返回，不再重复打印（失败也不会每 30 秒无意义重刷）。
+    NEW_STATE="mv=${MV_DIR}|${MV_PROBLEM};singer=${SINGER_DIR}|${SINGER_STATE}"
+    OLD_STATE=""
+    [ -r "${STATE_FILE}" ] && OLD_STATE="$(cat "${STATE_FILE}" 2>/dev/null)"
+    if [ "${NEW_STATE}" = "${OLD_STATE}" ]; then
+        return 0
+    fi
+    [ -n "${MV_LOG}" ] && log_msg "${MV_LOG}"
+    log_msg "SINGER_DIR = ${SINGER_DIR}"
+    printf '%s' "${SINGER_LOG}" | while IFS= read -r line; do
+        [ -n "${line}" ] && log_msg "${line}"
+    done
+    printf '%s' "${NEW_STATE}" > "${STATE_FILE}" 2>/dev/null || true
+}
+
+check_process() {
+    local pid=$1
+    if kill -0 "${pid}" 2>/dev/null; then
+        return 0
+    else
+        return 1
+    fi
+}
+
+status() {
+    if [ -f "${PID_FILE}" ]; then
+        pid=$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')
+        if check_process "${pid}"; then
+            return 0
+        else
+            rm -f "${PID_FILE}"
+        fi
+    fi
+    return 1
+}
+
+start_process() {
+    if status; then
+        return 0
+    fi
+
+    # 只在真正启动服务时解析目录，存活探测（stop/status/已运行时的 start）不再重复探测与打印。
+    prepare_dirs
+
+    log_msg "Starting process ..."
+    # 注意：SINGER_DIR 可能是冒号分隔的多目录，不能直接当单个路径 mkdir（会产生带冒号的畸形目录）；
+    # 歌手头像目录已在脚本顶部按单目录分别创建。
+    mkdir -p "${PKGVAR}" "${PKGETC}" "${PKGVAR}/data" 2>> "${LOG_FILE}"
+    cd "${APPDEST}"
+    # 探测系统 ffmpeg/ffprobe 绝对路径（飞牛 trim 包自带，服务进程 PATH 可能找不到），
+    # 通过 FFMPEG_PATH/FFPROBE_PATH 直接传给服务端，绕过 PATH 问题。
+    FFMPEG_PATH=""
+    if [ -z "${FFMPEG_PATH}" ] && command -v ffmpeg >/dev/null 2>&1; then
+        FFMPEG_PATH="$(command -v ffmpeg)"
+    fi
+    if [ -z "${FFMPEG_PATH}" ] && [ -x /usr/bin/ffmpeg ]; then
+        FFMPEG_PATH="/usr/bin/ffmpeg"
+    fi
+    if [ -z "${FFMPEG_PATH}" ] && [ -x /usr/local/bin/ffmpeg ]; then
+        FFMPEG_PATH="/usr/local/bin/ffmpeg"
+    fi
+    FFPROBE_PATH=""
+    if [ -z "${FFPROBE_PATH}" ] && command -v ffprobe >/dev/null 2>&1; then
+        FFPROBE_PATH="$(command -v ffprobe)"
+    fi
+    if [ -z "${FFPROBE_PATH}" ] && [ -x /usr/bin/ffprobe ]; then
+        FFPROBE_PATH="/usr/bin/ffprobe"
+    fi
+    if [ -z "${FFPROBE_PATH}" ] && [ -x /usr/local/bin/ffprobe ]; then
+        FFPROBE_PATH="/usr/local/bin/ffprobe"
+    fi
+    log_msg "ffmpeg=${FFMPEG_PATH:-not found} ffprobe=${FFPROBE_PATH:-not found}"
+    # trim mediasrv 的 ffmpeg 链接 trim 版 libva，驱动在 /usr/trim/lib/mediasrv/lib/dri，
+    # 必须显式指定 LIBVA_DRIVERS_PATH，否则 VAAPI 找不到驱动（Device creation failed: -22）回退软编。
+    LIBVA_DRIVERS_PATH="${LIBVA_DRIVERS_PATH:-/usr/trim/lib/mediasrv/lib/dri}"
+    # 直接后台运行服务进程（不用 bash -c 包装），确保 PID 文件记录的是服务进程本身，
+    # stop 时才能正确终止，避免残留进程占端口。
+    PORT="${PORT}" \
+    DATA_DIR="${PKGVAR}/data" \
+    MV_DIR="${MV_DIR}" \
+    MV_NET_DIR="${MV_NET_DIR}" \
+    SINGER_DIR="${SINGER_DIR}" \
+    ADMIN_PASSWORD="${ADMIN_PASSWORD}" \
+    HLS_CACHE_MAX_AGE_DAYS="${CACHE_DAYS}" \
+    WEB_DIR="${APPDEST}/web" \
+    FFMPEG_PATH="${FFMPEG_PATH}" \
+    FFPROBE_PATH="${FFPROBE_PATH}" \
+    LIBVA_DRIVERS_PATH="${LIBVA_DRIVERS_PATH}" \
+    "${SERVER}" >> "${PKGVAR}/server.log" 2>&1 &
+    printf "%s" "$!" > "${PID_FILE}"
+    return 0
+}
+
+stop_process() {
+    log_msg "Stopping process ..."
+
+    if [ -r "${PID_FILE}" ]; then
+        pid=$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')
+
+        if ! check_process "${pid}"; then
+            rm -f "${PID_FILE}"
+            log_msg "remove pid file 1"
+            return
+        fi
+
+        log_msg "send TERM signal to PID:${pid}..."
+        kill -TERM "${pid}" >> "${LOG_FILE}" 2>&1
+
+        local count=0
+        while check_process "${pid}" && [ $count -lt 10 ]; do
+            sleep 1
+            count=$((count + 1))
+            log_msg "waiting process terminal... (${count}s/10s)"
+        done
+
+        if check_process "${pid}"; then
+            log_msg "send KILL signal to PID:${pid}..."
+            kill -KILL "${pid}"
+            sleep 1
+            rm -f "${PID_FILE}"
+        else
+            log_msg "process killed... "
+        fi
+    fi
+
+    # 兜底：清理可能残留的服务进程（防止 stop 后仍有孤儿进程占 8086 端口）
+    pkill -f "ktv-server-linux-" >> "${LOG_FILE}" 2>&1 || true
+
+    return 0
+}
+
+case $1 in
+start)
+    start_process
+    ;;
+stop)
+    stop_process
+    ;;
+status)
+    if status; then
+        exit 0
+    else
+        exit 3
+    fi
+    ;;
+*)
+    exit 1
+    ;;
+esac

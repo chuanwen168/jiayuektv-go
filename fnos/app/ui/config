@@ -1,0 +1,13 @@
+{
+  ".url": {
+    "jiayuektv.main": {
+      "title": "家悦K歌",
+      "icon": "images/icon-{0}.png",
+      "type": "url",
+      "protocol": "http",
+      "port": "8086",
+      "url": "/",
+      "allUsers": true
+    }
+  }
+}

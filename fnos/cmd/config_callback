@@ -1,0 +1,33 @@
+#!/bin/bash
+
+### 配置变更后：重写配置文件，供 cmd/main 启动时读取。
+APPDEST="${TRIM_APPDEST:-$(cd "$(dirname "$0")/.." && pwd)}"
+PKGVAR="${TRIM_PKGVAR:-${APPDEST}/data}"
+PKGETC="${TRIM_PKGETC:-${PKGVAR}/etc}"
+mkdir -p "${PKGETC}"
+CONF_FILE="${PKGETC}/config.conf"
+
+# 配置值转义：路径/密码可能含双引号、$、反引号、反斜杠等特殊字符，
+# 直接插值进双引号字符串后，cmd/main source 该配置时会解析错误甚至被命令注入。
+# 与 install_callback 中的 esc_conf 保持一致。
+esc_conf() {
+    local v="$1"
+    v="${v//$'\r'/}"
+    v="${v//$'\n'/}"
+    v="${v//\\/\\\\}"
+    v="${v//\"/\\\"}"
+    v="${v//\$/\\\$}"
+    v="${v//\`/\\\`}"
+    printf '%s' "${v}"
+}
+
+cat > "${CONF_FILE}" <<EOF
+PORT="$(esc_conf "${wizard_port:-8086}")"
+MV_DIR="$(esc_conf "${wizard_mv_dir:-/vol1/1000/mv}")"
+MV_NET_DIR="$(esc_conf "${wizard_mv_net_dir:-}")"
+SINGER_DIR="$(esc_conf "${wizard_singer_dir:-}")"
+ADMIN_PASSWORD="$(esc_conf "${wizard_admin_password:-admin888}")"
+CACHE_DAYS="$(esc_conf "${wizard_cache_days:-3}")"
+EOF
+
+exit 0

@@ -1,0 +1,43 @@
+#!/bin/bash
+
+### 卸载后：
+### 1) 兜底清理可能残留的服务进程（x86/arm 两种二进制名都覆盖）；
+### 2) 按卸载向导 wizard/uninstall 中 clear_data 字段的选择决定是否删除应用数据：
+###    yes → 删除 ${TRIM_PKGVAR}/data（曲库数据库、HLS 转码缓存）、歌手头像目录
+###          （${TRIM_PKGVAR}/singer 与共享目录 @appshare/jiayuektv）；
+###    no（默认）→ 全部保留，重新安装后可继续使用。
+### 说明：fnOS 规范中卸载向导字段与安装向导同构，在 uninstall_callback 中以
+### wizard_<field> 环境变量注入（参照 install_callback 中 wizard_singer_dir 的用法）；
+### fnOS 卸载默认保留 var 与 shares 目录，因此"删除数据"需在此显式清理。
+pkill -9 -f "ktv-server-linux-amd64" 2>/dev/null || true
+pkill -9 -f "ktv-server-linux-arm64" 2>/dev/null || true
+
+APPDEST="${TRIM_APPDEST:-$(cd "$(dirname "$0")/.." && pwd)}"
+PKGVAR="${TRIM_PKGVAR:-${APPDEST}/data}"
+# 日志兜底：卸载流程中 PKGVAR 一般仍在；若已被系统清理则静默跳过日志，不影响主流程。
+LOG_FILE="${PKGVAR}/info.log"
+log_msg() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "${LOG_FILE}" 2>/dev/null || true
+}
+
+if [ "${wizard_clear_data:-no}" = "yes" ]; then
+    log_msg "卸载向导选择【删除全部数据】，开始清理应用数据 ..."
+    # 曲库数据库 + HLS 转码缓存（DATA_DIR=${PKGVAR}/data）
+    if [ -d "${PKGVAR}/data" ]; then
+        rm -rf "${PKGVAR}/data" && log_msg "已删除数据目录: ${PKGVAR}/data"
+    fi
+    # 应用数据目录下的歌手头像兜底目录
+    if [ -d "${PKGVAR}/singer" ]; then
+        rm -rf "${PKGVAR}/singer" && log_msg "已删除歌手头像目录: ${PKGVAR}/singer"
+    fi
+    # 共享目录 @appshare/jiayuektv（歌手头像默认目录所在；卷位可能为 vol1/vol2/...，逐个匹配）
+    for d in /vol*/@appshare/jiayuektv; do
+        [ -e "${d}" ] || continue
+        rm -rf "${d}" && log_msg "已删除共享目录: ${d}"
+    done
+    log_msg "应用数据清理完成"
+else
+    log_msg "卸载向导选择【保留数据】（或未选择），数据库/缓存/歌手头像全部保留"
+fi
+
+exit 0

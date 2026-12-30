@@ -1,0 +1,15 @@
+appname=jiayuektv
+version=1.1.6
+display_name=家悦K歌
+desc=使用家悦K歌，把你的飞牛NAS搭建为一台家庭KTV。<br>电视大屏播放、平板点歌、手机遥控，全家围坐就能开唱。把自己爱唱的歌、珍藏的MV装进曲库，在家就能KTV。<br>客户端下载请前往用户页GitHub开源项目：<a href="https://github.com/chuanwen168/jiayuektv-go">https://github.com/chuanwen168/jiayuektv-go</a>
+platform=all
+source=thirdparty
+maintainer=chuanwen168
+maintainer_url=https://github.com/chuanwen168/jiayuektv-go
+distributor=chuanwen168
+service_port=8086
+os_min_version=0.9.0
+desktop_uidir=ui
+desktop_applaunchname=jiayuektv.main
+ctl_stop=true
+changelog=本次更新（1.1.6）：1. 新增网盘源文件本地缓存：网盘曲目首次播放即顺序下载整片到本地，转码/拖动进度/切原唱伴唱全部读本地副本，网盘抖动不再影响播放；2. 点歌入队即预取后续3首，切歌基本零等待；3. 转码失败可自愈（30秒冷却后自动重建），不再因一次抖动瘫痪整首；4. 扫描与清理不再对网盘逐文件探测，网盘掉线也不会误删曲库；5. 修复首帧关键帧时间解析错误导致所有视频被重新编码的问题（改为直接封装拷贝，提速约2倍）；6. 转码分片缩短到4秒并支持首片1秒，首屏更快；7. 后台「设置」新增网盘缓存面板，可查看网盘判定结果与占用、调整配额。8. 后台「多房间管理」升级为整页房间墙：实时画面预览（本地有 HLS 才自动拉流，直连房间点画面确认后临时预览）、设备换绑/解绑、原唱伴唱切换、点歌与队列管理集中在一页。

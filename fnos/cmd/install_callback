@@ -1,0 +1,37 @@
+#!/bin/bash
+
+### 安装后：把安装向导的用户配置写入配置文件，供 cmd/main 启动时读取。
+APPDEST="${TRIM_APPDEST:-$(cd "$(dirname "$0")/.." && pwd)}"
+PKGVAR="${TRIM_PKGVAR:-${APPDEST}/data}"
+PKGETC="${TRIM_PKGETC:-${PKGVAR}/etc}"
+mkdir -p "${PKGETC}"
+CONF_FILE="${PKGETC}/config.conf"
+
+# 加入 render/video 组，授权访问核显渲染节点（VAAPI 硬编）。
+# 不声明设备权限的应用默认不在 render 组，ffmpeg 打不开 /dev/dri/renderD128 只能软编（CPU 100%）。
+usermod -aG render,video jiayuektv 2>/dev/null || true
+
+# 配置值转义：用户填写的路径/密码可能含双引号、$、反引号、反斜杠等特殊字符，
+# 直接插值进双引号字符串后，cmd/main source 该配置时会解析错误甚至被命令注入。
+# 这里统一转义（并去掉换行/回车），保证写出的 config.conf 可被安全 source。
+esc_conf() {
+    local v="$1"
+    v="${v//$'\r'/}"
+    v="${v//$'\n'/}"
+    v="${v//\\/\\\\}"
+    v="${v//\"/\\\"}"
+    v="${v//\$/\\\$}"
+    v="${v//\`/\\\`}"
+    printf '%s' "${v}"
+}
+
+cat > "${CONF_FILE}" <<EOF
+PORT="$(esc_conf "${wizard_port:-8086}")"
+MV_DIR="$(esc_conf "${wizard_mv_dir:-/vol1/1000/mv}")"
+MV_NET_DIR="$(esc_conf "${wizard_mv_net_dir:-}")"
+SINGER_DIR="$(esc_conf "${wizard_singer_dir:-}")"
+ADMIN_PASSWORD="$(esc_conf "${wizard_admin_password:-admin888}")"
+CACHE_DAYS="$(esc_conf "${wizard_cache_days:-3}")"
+EOF
+
+exit 0

@@ -1,0 +1,1456 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>家悦K歌 · 播放端</title>
+<script src="/vendor/hls.min.js"></script>
+<script src="/vendor/qrcode.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+body{background:#000;color:#fff;font-family:"PingFang SC","Microsoft YaHei",sans-serif;user-select:none}
+
+.wrap{position:fixed;inset:0;display:flex;flex-direction:column}
+
+/* 主区：左侧视频 + 右侧已点列表 */
+.main{flex:1;display:flex;min-height:0}
+.video-wrap{flex:1;position:relative;display:flex;align-items:center;justify-content:center;background:#000}
+#player{width:100%;height:100%;object-fit:contain;display:block}
+#idle{
+  position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;
+  background:radial-gradient(1000px 520px at 50% 30%,rgba(199,54,247,.14),transparent 70%),#000;z-index:1}
+#idle-brand{
+  position:absolute;top:32px;left:32px;display:flex;align-items:center;gap:14px
+}
+#idle-logo{width:120px;height:120px;border-radius:16px;object-fit:contain;background:rgba(255,255,255,.04);
+  box-shadow:0 0 40px rgba(199,54,247,.25)}
+#idle-title{
+  font-size:42px;font-weight:900;letter-spacing:6px;white-space:nowrap;
+  background:linear-gradient(90deg,#36d9f7,#c736f7,#ff4f9b);
+  -webkit-background-clip:text;background-clip:text;color:transparent
+}
+#idle-title.adapt-8{font-size:38px;letter-spacing:4px}
+#idle-title.adapt-10{font-size:32px;letter-spacing:3px}
+#idle-title.adapt-14{font-size:26px;letter-spacing:2px}
+#idle-title.adapt-18{font-size:20px;letter-spacing:1.5px}
+#idle .tip{font-size:20px;color:#9a9ab8;letter-spacing:3px}
+#idle .sub{font-size:14px;color:#5d5d7a}
+
+/* 右侧已点列表（窄列） */
+#queue-panel{
+  width:330px;flex-shrink:0;display:flex;flex-direction:column;min-height:0;
+  background:rgba(8,6,20,.92);border-left:1px solid rgba(255,255,255,.08)}
+#qp-head{padding:14px 16px;font-size:15px;font-weight:700;letter-spacing:1px;
+  display:flex;align-items:center;gap:8px;border-bottom:1px solid rgba(255,255,255,.07);
+  background:rgba(255,255,255,.03)}
+#qp-head .dot{width:8px;height:8px;border-radius:50%;background:#ff4f9b;box-shadow:0 0 10px #ff4f9b}
+#qp-count{font-size:12px;color:#8a8aad;font-weight:400;margin-left:auto}
+#qp-list{flex:1;overflow-y:auto;padding:8px;scrollbar-width:thin;scrollbar-color:#3a3a5c transparent}
+.qitem{padding:9px 10px;border-radius:10px;margin-bottom:6px;background:rgba(255,255,255,.04);
+  border:1px solid rgba(255,255,255,.05);display:flex;align-items:center;gap:9px}
+.qitem.playing{background:rgba(199,54,247,.16);border-color:rgba(199,54,247,.5)}
+.qitem .qn{font-size:12px;color:#8a8aad;width:20px;text-align:center;flex-shrink:0}
+.qitem.playing .qn{color:#c736f7;font-weight:700}
+.qitem .qi{flex:1;min-width:0}
+.qitem .qt{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qitem .qm{font-size:11px;color:#8a8aad;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qitem .qops{display:flex;flex-direction:row;gap:4px;flex-shrink:0}
+.qitem .qop{width:26px;height:24px;border-radius:7px;border:1px solid rgba(255,255,255,.12);
+  background:rgba(255,255,255,.06);color:#c8c8e8;font-size:12px;cursor:pointer;line-height:1;padding:0}
+.qitem .qop:hover{background:rgba(199,54,247,.35);border-color:#c736f7}
+.qitem .qop.del:hover{background:rgba(255,79,155,.35);border-color:#ff4f9b}
+.qitem .qop:disabled{opacity:.22;cursor:default}
+.qitem .qop:disabled:hover{background:transparent;border-color:inherit}
+
+/* 底部控制条 */
+#controlbar{
+  display:flex;align-items:center;justify-content:center;gap:10px;flex-shrink:0;flex-wrap:wrap;
+  padding:10px 16px;background:rgba(8,6,20,.95);border-top:1px solid rgba(255,255,255,.08)}
+/* 进度条（常驻、不自动隐藏）：控制栏第一行全宽，支持拖拽 seek */
+#seekbar{
+  width:100%;display:flex;align-items:center;gap:10px;padding:2px 4px 10px;flex-wrap:nowrap}
+#seekbar.hide{display:none}
+#sb-cur,#sb-dur{font-size:12px;color:#9b9bc0;font-variant-numeric:tabular-nums;flex:0 0 auto;min-width:46px;text-align:center}
+#sb-track{
+  flex:1 1 auto;height:14px;border-radius:7px;background:rgba(255,255,255,.10);
+  position:relative;cursor:pointer;touch-action:none}
+#sb-fill{
+  position:absolute;left:0;top:0;bottom:0;width:0%;border-radius:7px;
+  background:linear-gradient(90deg,#ff4f9b,#c736f7,#36d9f7)}
+#sb-thumb{
+  position:absolute;top:50%;width:18px;height:18px;border-radius:50%;background:#fff;
+  transform:translate(-50%,-50%);box-shadow:0 2px 8px rgba(0,0,0,.5);
+  border:2px solid #c736f7;display:none}
+#seekbar:hover #sb-thumb,#seekbar.drag #sb-thumb{display:block}
+#sb-track:active{cursor:grabbing}
+/* 随机开关状态：ON/OFF 角标 + 文字变化，电视远看也清楚 */
+#cb-random{position:relative}
+#cb-random .rtxt{font-size:12px;font-weight:700}
+#cb-random .rbadge{
+  position:absolute;top:-4px;right:-4px;font-size:9px;font-weight:800;line-height:1.4;
+  padding:1px 5px;border-radius:8px;background:#22c55e;color:#fff;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+#cb-random:not(.on) .rbadge{background:#5b5b74;color:#cfcfe6}
+#cb-random.on .rbadge{animation:rndpulse 1.6s ease-in-out infinite}
+@keyframes rndpulse{0%,100%{box-shadow:0 0 0 0 rgba(34,197,94,.55)}50%{box-shadow:0 0 0 6px rgba(34,197,94,0)}}
+.cbtn{
+  display:flex;flex-direction:column;align-items:center;gap:4px;min-width:92px;
+  flex:0 0 auto; /* 禁止 flex 拉伸/收缩，宽度严格按 min-width */
+  padding:7px 12px;border-radius:12px;cursor:pointer;background:rgba(255,255,255,.06);
+  border:1px solid rgba(255,255,255,.08);font-size:11px;color:#dcdcf2;transition:.15s}
+.cbtn:hover{background:rgba(199,54,247,.22);border-color:rgba(199,54,247,.5);transform:translateY(-2px)}
+.cbtn:active{transform:scale(.94)}
+.cbtn .ci{font-size:19px;line-height:1}
+.cbtn.on{background:linear-gradient(135deg,rgba(255,79,155,.55),rgba(199,54,247,.55));border-color:#ff4f9b;color:#fff}
+.cbtn.main{background:linear-gradient(135deg,#c736f7,#36d9f7);border-color:transparent;color:#0a0420;font-weight:700}
+.cbtn.main .ci{color:#0a0420}
+
+/* 全屏状态：队列面板隐藏；控制栏悬浮于视频下方，无操作自动隐藏、有操作恢复（类似视频网站） */
+body.fs #queue-panel{display:none}
+/* PAD 远程开关：隐藏已点列表（只影响网页 TV 本机显示，队列数据照常） */
+body.hide-queue #queue-panel{display:none}
+body.fs #controlbar{
+  position:fixed;left:0;bottom:0;width:100%;z-index:50;
+  background:linear-gradient(180deg,transparent,rgba(8,6,20,.88) 30%);
+  border-top:none;padding-bottom:14px;
+  transition:opacity .35s ease, transform .35s ease}
+body.fs #controlbar.hide-ui{opacity:0;transform:translateY(26px);pointer-events:none}
+/* 随机开关状态提示浮层 */
+#random-tip{position:fixed;bottom:24%;left:50%;transform:translateX(-50%);z-index:60;
+  background:rgba(8,6,20,.92);border:1px solid rgba(255,255,255,.2);border-radius:12px;
+  padding:14px 26px;font-size:22px;color:#fff;display:none;text-align:center;white-space:nowrap;
+  box-shadow:0 8px 28px rgba(0,0,0,.5)}
+#random-tip.show{display:block}
+#random-tip b{color:#ff4f9b}
+
+/* 正在播放/下一曲 顶部滚动条：KTV 风格，全宽从最右滚到最左，10~20 秒一次 */
+#ticker{
+  position:fixed;top:1.5vh;left:0;width:100%;height:6vh;overflow:hidden;
+  z-index:40;pointer-events:none;white-space:nowrap;display:none;
+  background:linear-gradient(90deg,rgba(10,8,25,.68),rgba(35,18,60,.58) 35%,rgba(10,8,25,.68));
+  border-top:1px solid rgba(199,54,247,.45);
+  border-bottom:1px solid rgba(199,54,247,.45);
+  box-shadow:0 2px 14px rgba(0,0,0,.55)}
+#ticker.show{display:block}
+#ticker-inner{
+  height:6vh;line-height:6vh;padding:0 2vw;font-size:2.7vh;font-weight:600;
+  letter-spacing:.5px;color:#fff;white-space:nowrap;
+  text-shadow:0 1px 3px rgba(0,0,0,.95),0 0 10px rgba(0,0,0,.6)}
+#ticker-inner .tk-playing{color:#ffe08a}
+#ticker-inner .tk-next{color:#7dffb0}
+#ticker-inner .tk-welcome{color:#fff3c4;letter-spacing:1.5px;font-weight:700}
+/* KTV 滚动：从屏幕最右进、最左出，跑完一次即止 */
+#ticker-inner.go{animation:tickerRun 25s linear forwards}
+@keyframes tickerRun{
+  from{transform:translateX(100vw)}
+  to{transform:translateX(-100%)}
+}
+
+#conn{
+  position:fixed;top:14px;right:350px;z-index:20;font-size:12px;color:#777;
+  padding:6px 14px;border-radius:999px;background:rgba(255,255,255,.05);transition:right .2s}
+body.fs #conn{right:18px}
+#conn.on{color:#7dffb0;background:rgba(61,220,132,.12)}
+#tv-room-switcher{
+  position:fixed;top:14px;right:480px;z-index:20;display:none;
+  padding:6px 14px;border-radius:999px;background:rgba(255,255,255,.08);
+  border:1px solid rgba(255,255,255,.12);font-size:12px;color:#eee;
+  cursor:pointer;transition:right .2s;user-select:none}
+#tv-room-switcher:hover{background:rgba(255,255,255,.15)}
+body.fs #tv-room-switcher{display:none}
+#tv-room-select{
+  position:fixed;top:14px;right:480px;z-index:20;display:none;
+  padding:6px 12px;border-radius:999px;background:rgba(20,20,50,.95);color:#fff;
+  border:1px solid rgba(255,255,255,.25);font-size:12px;cursor:pointer;outline:none;
+  max-width:220px}
+#effect-toast{
+  position:fixed;top:14%;left:50%;transform:translate(-50%,-20px);
+  background:rgba(20,24,34,.85);border:1px solid rgba(255,255,255,.28);
+  color:#fff;font-size:34px;padding:14px 40px;border-radius:44px;z-index:999;
+  opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;
+  box-shadow:0 8px 30px rgba(0,0,0,.45);letter-spacing:1px}
+#effect-toast.show{opacity:1;transform:translate(-50%,0)}
+#effect-tip{
+  position:fixed;top:26%;left:50%;transform:translate(-50%,-10px);
+  background:rgba(120,80,0,.85);border:1px solid rgba(255,200,80,.6);
+  color:#ffe08a;font-size:26px;padding:12px 32px;border-radius:36px;z-index:999;
+  opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;
+  box-shadow:0 8px 30px rgba(0,0,0,.45);letter-spacing:1px}
+#effect-tip.show{opacity:1;transform:translate(-50%,0)}
+/* 弹幕层：手机端发来的弹幕从右向左滚动（pointer-events:none，不挡遥控器/鼠标操作） */
+#danmaku-layer{position:fixed;left:0;top:0;width:100%;height:100%;z-index:900;pointer-events:none;overflow:hidden}
+.dm-item{
+  position:absolute;left:0;white-space:nowrap;font-weight:700;letter-spacing:1px;color:#fff;
+  text-shadow:0 2px 6px rgba(0,0,0,.9),0 0 16px rgba(0,0,0,.7);
+  will-change:transform;animation:dm-run linear forwards}
+.dm-item .dm-nick{font-size:.72em;opacity:.9;margin-right:12px;color:#8ef1ff}
+@keyframes dm-run{from{transform:translateX(100vw)}to{transform:translateX(-110%)}}
+/* 氛围表情：收到欢呼/鼓掌等互动时，大号 emoji 从下往上飘并淡出 */
+.dm-emoji{
+  position:fixed;z-index:901;pointer-events:none;line-height:1;
+  filter:drop-shadow(0 8px 20px rgba(0,0,0,.6));animation:emoji-float 2.4s ease-out forwards}
+@keyframes emoji-float{
+  0%{opacity:0;transform:translate(-50%,30px) scale(.6)}
+  18%{opacity:1;transform:translate(-50%,-10px) scale(1.12)}
+  55%{opacity:1;transform:translate(-50%,-120px) scale(1)}
+  100%{opacity:0;transform:translate(-50%,-270px) scale(1.05)}}
+/* 扫码：控制条按钮触发，二维码卡片固定在右上角（常驻，点按钮切换） */
+#scan-pop{
+  position:fixed;top:66px;right:350px;z-index:30;display:none;width:220px;
+  background:rgba(14,12,32,.96);border:1px solid rgba(255,255,255,.14);border-radius:14px;
+  padding:16px;text-align:center;box-shadow:0 8px 28px rgba(0,0,0,.5);transition:right .2s}
+#scan-pop.show{display:block}
+body.fs #scan-pop{right:18px}
+@media (max-width:700px){#scan-pop{right:14px}}
+#scan-pop .st{font-size:14px;font-weight:700;color:#fff;margin-bottom:10px}
+#scan-qr{width:150px;height:150px;margin:0 auto;background:#fff;padding:6px;border-radius:8px;display:flex;align-items:center;justify-content:center}
+#scan-qr canvas,#scan-qr img{display:block;width:100%!important;height:100%!important}
+#scan-url{font-size:11px;color:#9a9ab8;margin-top:10px;word-break:break-all;user-select:all}
+#scan-pop .sc{font-size:11px;color:#6d6d8e;margin-top:4px}
+/* 均衡器预设面板：与控制条同排右侧，点选即生效 */
+#eq-pop{
+  position:fixed;top:66px;right:350px;z-index:30;display:none;width:230px;
+  background:rgba(14,12,32,.96);border:1px solid rgba(255,255,255,.14);border-radius:14px;
+  padding:16px;text-align:center;box-shadow:0 8px 28px rgba(0,0,0,.5);transition:right .2s}
+#eq-pop.show{display:block}
+body.fs #eq-pop{right:18px}
+@media (max-width:700px){#eq-pop{right:14px}}
+#eq-pop .st{font-size:14px;font-weight:700;color:#fff;margin-bottom:12px}
+#eq-presets{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.eqp{padding:10px 0;border-radius:10px;border:1px solid rgba(255,255,255,.12);
+  background:rgba(255,255,255,.06);color:#dcdcf2;font-size:13px;cursor:pointer;transition:.15s}
+.eqp:hover{background:rgba(199,54,247,.3);border-color:#c736f7}
+.eqp.on{background:linear-gradient(135deg,rgba(255,79,155,.5),rgba(199,54,247,.5));border-color:#ff4f9b;color:#fff;font-weight:700}
+#eq-pop .sc{font-size:11px;color:#6d6d8e;margin-top:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="main">
+    <div class="video-wrap">
+      <video id="player" playsinline autoplay></video>
+      <div id="idle">
+        <div id="idle-brand">
+          <img id="idle-logo" src="/tv/sfx/logo.png" alt="logo">
+        </div>
+        <span id="idle-title">家悦K歌</span>
+        <div class="tip">播放端已就绪</div>
+        <div class="sub">请在点歌台 / 手机端点歌，这里会自动开始播放</div>
+      </div>
+    </div>
+
+    <div id="queue-panel">
+      <div id="qp-head"><span class="dot"></span>已点列表<span id="qp-count">0 首</span></div>
+      <div id="qp-list"></div>
+    </div>
+  </div>
+
+  <div id="controlbar">
+    <div id="seekbar" class="hide">
+      <span id="sb-cur">00:00</span>
+      <div id="sb-track"><div id="sb-fill"></div><div id="sb-thumb"></div></div>
+      <span id="sb-dur">00:00</span>
+    </div>
+    <div class="cbtn" id="cb-play" onclick="togglePlay()"><span class="ci">⏸</span>暂停</div>
+    <div class="cbtn" id="cb-voice" onclick="toggleVoice()"><span class="ci">🎤</span><span id="cb-voice-txt">伴奏</span></div>
+    <div class="cbtn" onclick="doRepeat()"><span class="ci">🔄</span>重唱</div>
+    <div class="cbtn" onclick="doNext()"><span class="ci">⏭</span>切歌</div>
+    <div class="cbtn" onclick="doVolume(-1)"><span class="ci">🔉</span>音量-</div>
+    <div class="cbtn" onclick="doVolume(1)"><span class="ci">🔊</span>音量+</div>
+    <div class="cbtn" id="cb-eq" onclick="eqTip()"><span class="ci">🎛</span>均衡器</div>
+    <div class="cbtn" onclick="toggleFullscreen()"><span class="ci">⛶</span>全屏</div>
+    <div class="cbtn" id="cb-scan" onclick="toggleScan()"><span class="ci">📱</span>扫码</div>
+    <div class="cbtn" id="cb-random" onclick="toggleRandom()"><span class="ci">🔀</span>随机</div>
+  </div>
+</div>
+
+<div id="scan-pop">
+  <div class="st">手机扫码点歌</div>
+  <div id="scan-qr"></div>
+  <div id="scan-url"></div>
+  <div class="sc">再点扫码图标关闭</div>
+</div>
+
+<!-- 均衡器预设面板（KTV 场景预设，无需手动调） -->
+<div id="eq-pop">
+  <div class="st">均衡器预设</div>
+  <div id="eq-presets">
+    <button class="eqp" data-eq="flat" onclick="applyPreset('flat')">原声</button>
+    <button class="eqp" data-eq="pop" onclick="applyPreset('pop')">流行</button>
+    <button class="eqp" data-eq="rock" onclick="applyPreset('rock')">摇滚</button>
+    <button class="eqp" data-eq="dance" onclick="applyPreset('dance')">舞曲</button>
+    <button class="eqp" data-eq="vocal" onclick="applyPreset('vocal')">人声</button>
+    <button class="eqp" data-eq="diy" onclick="applyPreset('diy')">DIY</button>
+  </div>
+  <div class="sc">点选即生效，再点均衡器图标关闭</div>
+</div>
+
+<div id="conn" class="off">连接中…</div>
+<div id="tv-room-switcher" onclick="tvSwitchRoom()">🏠 <span id="tv-room-label">房间</span> ▾</div>
+<select id="tv-room-select" onchange="tvOnRoomSelect(this.value)"></select>
+
+<!-- 顶部滚动条：正在播放/下一曲，15~30 秒出现一次，跑完消失 -->
+<div id="ticker"><div id="ticker-inner"></div></div>
+
+<script>
+// 房间ID：先从服务端查绑定，URL显式指定优先
+function getDeviceId() {
+  let id = localStorage.getItem('ktv_device_id');
+  if (!id) {
+    id = 'dev_' + Math.random().toString(36).substr(2, 8) + Date.now().toString(36);
+    localStorage.setItem('ktv_device_id', id);
+  }
+  return id;
+}
+function getDeviceName() {
+  const ua = navigator.userAgent;
+  if (ua.includes('Edg/')) return 'Edge浏览器';
+  if (ua.includes('Chrome')) return 'Chrome浏览器';
+  if (ua.includes('360')) return '360浏览器';
+  if (ua.includes('MiuiBrowser')) return '小米浏览器';
+  if (ua.includes('VivoBrowser')) return 'VIVO浏览器';
+  if (ua.includes('Safari')) return 'Safari浏览器';
+  return 'TV设备';
+}
+const DEVICE_ID = getDeviceId();
+const DEVICE_NAME = getDeviceName();
+
+// 初始化：URL 显式指定优先，否则先查服务端绑定
+let ROOM_ID = (() => {
+  const u = new URLSearchParams(location.search).get('room_id');
+  if (u) return parseInt(u, 10) || 1;
+  const local = localStorage.getItem('ktv_room_binding');
+  return local ? parseInt(local, 10) || 1 : 1;
+})();
+function withRoom(path) {
+  const sep = path.includes('?') ? '&' : '?';
+  return path + sep + 'room_id=' + ROOM_ID;
+}
+
+// 启动时向服务端确认绑定房间（仅多房间模式需要）
+(async function initRoom() {
+  // 先查多房间开关，决定走哪条路
+  let multiRoom = false;
+  try { multiRoom = (await fetch('/api/room/mode').then(r=>r.json())).multi_room; } catch(e){}
+
+  if (!multiRoom) {
+    // 单房间模式：默认 1 号房，不调 bind，不补 URL
+    ROOM_ID = 1;
+    ROOM_NAME = '默认房间';
+    // 清掉之前残留的绑定缓存
+    localStorage.removeItem('ktv_room_binding');
+    localStorage.removeItem('ktv_room_name');
+    // URL 上残留的 ?room_id=N 已无意义（多房间已关），清掉避免误导和刷新后再次解析
+    if (new URLSearchParams(location.search).get('room_id')) {
+      location.replace('/tv/');
+      return;
+    }
+    return;
+  }
+
+  // ===== 多房间模式下才走的逻辑 =====
+  try {
+    const res = await fetch('/api/device/bind', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({dev_id: DEVICE_ID, dev_name: DEVICE_NAME, kind: 'tv'})
+    });
+    const d = await res.json();
+    const newRoom = d.room_id || 1;
+    if (newRoom !== ROOM_ID) {
+      ROOM_ID = newRoom;
+      localStorage.setItem('ktv_room_binding', String(ROOM_ID));
+      location.replace('/tv/?room_id=' + ROOM_ID);
+      return;
+    }
+    // URL 没带 room_id → 补上
+    if (!new URLSearchParams(location.search).get('room_id')) {
+      location.replace('/tv/?room_id=' + ROOM_ID);
+      return;
+    }
+    // 拉房间名
+    const rooms = await fetch('/api/rooms').then(r=>r.json()).catch(()=>[]);
+    if (Array.isArray(rooms) && rooms.length) {
+      const cur = rooms.find(r => r.id === ROOM_ID);
+      ROOM_NAME = cur ? cur.name : (ROOM_ID + '号房');
+    }
+    document.getElementById('tv-room-label').textContent = ROOM_NAME;
+    document.getElementById('tv-room-switcher').style.display = 'inline-block';
+  } catch(e) { console.warn('绑定房间失败', e); }
+})();
+
+// ===== TV 端房间切换（仅多房间模式显示） =====
+let ROOM_NAME = localStorage.getItem('ktv_room_name') || (ROOM_ID + '号房');
+let tvAllRooms = [];
+async function tvSwitchRoom() {
+  try {
+    const resp = await fetch('/api/rooms');
+    tvAllRooms = await resp.json();
+    if (!Array.isArray(tvAllRooms) || !tvAllRooms.length) { alert('无可用房间'); return; }
+    const label = document.getElementById('tv-room-switcher');
+    const sel = document.getElementById('tv-room-select');
+    sel.innerHTML = tvAllRooms.map(r => `<option value="${r.id}">${r.name}</option>`).join('');
+    sel.value = ROOM_ID;
+    label.style.display = 'none';
+    sel.style.display = 'inline-block';
+    sel.focus();
+  } catch(e) { alert('加载房间列表失败: ' + e.message); }
+}
+async function tvOnRoomSelect(newId) {
+  newId = parseInt(newId, 10);
+  if (newId === ROOM_ID) { tvCancelRoomSelect(); return; }
+  const pwd = prompt('请输入切换密码：');
+  if (!pwd) { tvCancelRoomSelect(); return; }
+  try {
+    const res = await fetch('/api/rooms/switch', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({room_id: newId, password: pwd, dev_id: DEVICE_ID})
+    });
+    if (!res.ok) {
+      const d = await res.json().catch(()=>({}));
+      alert(d.error || '切换失败');
+      tvCancelRoomSelect();
+      return;
+    }
+    // 服务端已自动更新绑定，直接 reload
+    ROOM_ID = newId;
+    const room = tvAllRooms.find(r => r.id === newId);
+    ROOM_NAME = room ? room.name : ('房间' + newId);
+    localStorage.setItem('ktv_room_binding', String(ROOM_ID));
+    localStorage.setItem('ktv_room_name', ROOM_NAME);
+    location.replace('/tv/?room_id=' + ROOM_ID);
+  } catch(e) { alert('切换失败: ' + e.message); tvCancelRoomSelect(); }
+}
+function tvCancelRoomSelect() {
+  document.getElementById('tv-room-select').style.display = 'none';
+  document.getElementById('tv-room-switcher').style.display = 'inline-block';
+}
+const player=document.getElementById('player');
+const idleEl=document.getElementById('idle');
+const connEl=document.getElementById('conn');
+let ws=null, queueData=[], currentQueueId=null, currentSongId=null, voiceMode='original', curVocalTrack=-1, curAudioTracks=1, defaultVoice='original', wsTimer=null, wsHealthTimer=null, lastDirectTrack=-1;
+// 播放方式：hls=走 /hls 转码流，direct=降级 /stream 直出。后台房间管理页据此判断能否拉预览。
+let playMode='hls', syncEnabled=true, reportTimer=null;
+let stallTimer=null, stallRetry=0, stalledOut=false, currentStreamUrl=null;
+
+function connectWS(){
+  const proto=location.protocol==='https:'?'wss://':'ws://';
+  ws=new WebSocket(proto+location.host+'/ws?room_id='+ROOM_ID+'&device='+encodeURIComponent(DEVICE_NAME)+'&kind=tv&devid='+DEVICE_ID);
+  ws.onopen=()=>{ connEl.textContent='播放端在线'; connEl.classList.add('on');
+    // ws 主动健康检查：TCP 假活（安卓省电冻结/网络半开）时 onclose 迟迟不触发，
+    // 定时探测连接状态，异常即主动断开重连，避免点歌进"黑洞"
+    clearInterval(wsHealthTimer);
+    wsHealthTimer=setInterval(()=>{
+      if(!ws || ws.readyState!==WebSocket.OPEN){
+        connEl.textContent='连接异常，重连中…'; connEl.classList.remove('on');
+        clearInterval(wsHealthTimer);
+        try{ ws.close(); }catch(e){}
+        connectWS();
+      }
+    },10000);
+  };
+  ws.onmessage=(ev)=>{
+    let msg; try{ msg=JSON.parse(ev.data); }catch(e){ return; }
+    if(msg.type==='queue'&&msg.data){ queueData=msg.data; handleQueue(); }
+    if(msg.type==='control') handleControl(msg.action, msg);
+    if(msg.type==='effect') playEffect(msg.effect, msg.nickname);
+    if(msg.type==='danmaku') showDanmaku(msg.text, msg.nickname);
+  };
+  ws.onclose=()=>{ connEl.textContent='已断开，重连中…'; connEl.classList.remove('on');
+    clearTimeout(wsTimer); clearInterval(wsHealthTimer);
+    wsTimer=setTimeout(connectWS,2500); };
+}
+connectWS();
+armStallWatchdog();
+// 读取服务端「默认音轨」偏好（PAD 设置页写入）：新歌起播时按此选择原唱/伴奏
+function loadPlayerSettings(){
+  fetch(withRoom('/api/player/settings')).then(r=>r.json()).then(d=>{
+    const dv=d && d.default_voice;
+    if(dv==='original'||dv==='accompaniment') defaultVoice=dv;
+    // 同步开关：开启后把「直连/HLS + 进度 + 音轨」上报给服务端，后台房间管理页要显示实时状态
+    if(d && typeof d.sync_enabled === 'boolean') syncEnabled=d.sync_enabled;
+  }).catch(()=>{});
+}
+loadPlayerSettings();
+
+// 播放状态上报（每 3 秒一次；后台关掉同步就不再发）
+function reportState(){
+  if(!syncEnabled || !currentSongId || !currentStreamUrl) return;
+  const dur=isFinite(player.duration) ? player.duration : (currentDur||0);
+  fetch(withRoom('/api/player/report'),{
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({
+      song_id: currentSongId, mode: playMode,
+      position: player.currentTime||0, duration: dur,
+      // 上报"实际在放的音轨"，不是用户意图——否则切轨失败时后台/手机端显示与听感不一致
+      paused: !!player.paused, voice: actualVoice()
+    })
+  }).catch(()=>{});
+}
+reportTimer=setInterval(reportState, 3000);
+player.addEventListener('play', ()=>setTimeout(reportState,300));
+player.addEventListener('pause', ()=>setTimeout(reportState,200));
+
+// 空屏左上角 title + 自适应
+const idleTitleEl=document.getElementById('idle-title');
+function applyIdleTitle(title){
+  const t=(title||'').trim();
+  if(!t){
+    // 留空：只显示 logo（隐藏 brand 里的 title span 但保留 logo）
+    if(idleTitleEl){ idleTitleEl.style.display='none'; }
+    return;
+  }
+  if(idleTitleEl){
+    idleTitleEl.style.display='';
+    idleTitleEl.textContent=t;
+    // 自适应：按字符长度切字号类，避免长标题挤爆左上角
+    idleTitleEl.classList.remove('adapt-8','adapt-10','adapt-14','adapt-18');
+    if(t.length>=18) idleTitleEl.classList.add('adapt-18');
+    else if(t.length>=14) idleTitleEl.classList.add('adapt-14');
+    else if(t.length>=10) idleTitleEl.classList.add('adapt-10');
+    else if(t.length>=8) idleTitleEl.classList.add('adapt-8');
+    // 4字以下不加任何类，用默认 28px
+  }
+}
+fetch('/api/tv/idle-title').then(r=>r.json()).then(d=>{
+  applyIdleTitle(d && d.title ? d.title : '家悦K歌');
+}).catch(()=>{});
+
+// 全屏切换：进入全屏隐藏列表与控制条，退出恢复
+document.addEventListener('fullscreenchange', ()=>{
+  document.body.classList.toggle('fs', !!document.fullscreenElement);
+});
+
+const tickerEl=document.getElementById('ticker');
+const tickerInner=document.getElementById('ticker-inner');
+let tickerTimer=null, tickerStep='song', welcomeMsg='家悦K歌，唱响每一刻';
+// 拉取后台设置的欢迎语
+fetch('/api/welcome').then(r=>r.json()).then(d=>{ if(d && d.welcome) welcomeMsg=d.welcome; }).catch(()=>{});
+function renderTicker(){
+  if(!tickerInner) return;
+  const p=queueData.find(q=>q.status==='playing');
+  const n=queueData.find(q=>q.status==='waiting');
+  const parts=[];
+  if(p){ parts.push(`<span class="tk-playing">▶ 正在播放：${esc(p.title)}　${esc(p.artist||'')}</span>`); }
+  else { parts.push(`<span class="tk-playing">▶ 请点歌</span>`); }
+  if(n){ parts.push(`<span class="tk-next">⏭ 下一曲：${esc(n.title)}　${esc(n.artist||'')}</span>`); }
+  else { parts.push(`<span class="tk-next">⏭ 下一曲：请点歌</span>`); }
+  tickerInner.innerHTML=parts.join('<span style="opacity:.4;margin:0 14px">│</span>');
+}
+function showTicker(){
+  if(!tickerEl||!tickerInner) return;
+  tickerStep='song';
+  renderTicker(); // 先滚歌曲播报
+  // 每次滚动前刷新欢迎语，后台改了不用刷新页面
+  fetch('/api/welcome').then(r=>r.json()).then(d=>{ if(d && d.welcome) welcomeMsg=d.welcome; }).catch(()=>{});
+  tickerEl.classList.add('show');
+  restartTickerAnim();
+}
+function restartTickerAnim(){
+  tickerInner.classList.remove('go');
+  void tickerInner.offsetWidth; // 强制 reflow，确保动画每次重新触发
+  tickerInner.classList.add('go');
+}
+function renderWelcomeTicker(){
+  tickerInner.innerHTML=`<span class="tk-welcome">${esc(welcomeMsg)}</span>`;
+}
+function scheduleTicker(){
+  clearTimeout(tickerTimer);
+  // 10~20 秒随机间隔出现一次
+  tickerTimer=setTimeout(showTicker, 10000+Math.random()*10000);
+}
+if(tickerInner){
+  tickerInner.addEventListener('animationend', (e)=>{
+    if(e.animationName!=='tickerRun') return;
+    if(tickerStep==='song'){
+      // 歌曲播报播完，接着滚动欢迎语
+      tickerStep='welcome';
+      renderWelcomeTicker();
+      restartTickerAnim();
+    } else {
+      // 欢迎语播完，隐藏并等下一次
+      tickerEl.classList.remove('show');
+      tickerInner.classList.remove('go');
+      scheduleTicker();
+    }
+  });
+  scheduleTicker();
+}
+
+function handleQueue(){
+  renderQueue();
+  renderTicker();
+  const playing=queueData.find(q=>q.status==='playing');
+  if(playing){
+    idleEl.style.display='none';
+    currentDur=playing.duration||0;
+    if(currentQueueId!==playing.queue_id||currentSongId!==playing.song_id){
+      currentQueueId=playing.queue_id; currentSongId=playing.song_id;
+      voiceMode=defaultVoice; // 新歌按 PAD 设置的默认音轨（原唱/伴奏），默认原唱
+      // 原唱所在物理轨（0/1，null=未标注）：hls.js 的 audioTracks 与 master.m3u8
+      // EXT-X-MEDIA 声明同序（物理轨序），切歌时必须按此映射，否则"2轨=原唱"的歌会切反。
+      curVocalTrack=(playing.vocal_track===null||playing.vocal_track===undefined)?-1:playing.vocal_track;
+      curAudioTracks=(typeof playing.audio_tracks==='number'&&playing.audio_tracks>0)?playing.audio_tracks:1;
+      lastDirectTrack=-1; // 换歌重置直连轨记录，避免沿用上一首的"已在这条轨"判断
+      preloadedIds.clear(); // 切歌后重置预热记录（新一首歌的下一首需要重新预热）
+      loadPlayer(`/hls/${playing.song_id}/master.m3u8`);
+    }
+    updateSeekbar();
+  }else{
+    idleEl.style.display='flex';
+    stopPlayback(); // 彻底停掉上一首歌，避免控制端点播放又后台出声
+    currentQueueId=null; currentSongId=null; currentDur=0;
+    preloadedIds.clear(); // 队列空了也重置，避免占用内存
+    updateSeekbar();
+    // 随机续播由服务端统一处理，这里不再本地补曲
+  }
+}
+
+// 用 hls.js 播放 HLS（Chrome/Edge 不支持原生 HLS，且原生 audioTracks 切换无效；
+// 切换音轨必须走 hls.audioTrack）。
+// 播放降级链：hls.js(MSE) → 原生 HLS(m3u8，安卓/电视浏览器普遍支持) → /stream 直出流。
+// 网络/媒体错误最多重试 3 次，仍失败则降级，避免无限重试导致"一直不播放"。
+let hls = null, hlsErr = 0;
+// 播放卡缓冲看门狗：video 触发 waiting/stalled 后 8s 无进展（分片迟迟不出/网络断流）
+// → 重载当前 HLS 流（转码完成/已缓存后秒开）；连续 3 次仍卡 → 降级 /stream 直连。
+function armStallWatchdog(){
+  const clearStall=()=>{ if(stallTimer){ clearTimeout(stallTimer); stallTimer=null; } };
+  const stallFire=()=>{
+    stallTimer=null;
+    if(stalledOut){ // 已降级直连：只对原生流重试一次，避免死循环
+      stalledOut=false;
+      try{ player.load(); player.play().catch(()=>{}); }catch(e){}
+      return;
+    }
+    stallRetry++;
+    if(stallRetry>3){
+      stallRetry=0;
+      fallbackStream();
+      return;
+    }
+    console.log('[tv] HLS 缓冲超时，重载当前流');
+    const url=currentStreamUrl || (currentSongId?`/hls/${currentSongId}/master.m3u8`:'');
+    if(url) loadPlayer(url);
+  };
+  player.addEventListener('playing', ()=>{ clearStall(); stallRetry=0; });
+  player.addEventListener('canplay', ()=>{ clearStall(); });
+  player.addEventListener('waiting', ()=>{ if(!stallTimer) stallTimer=setTimeout(stallFire,8000); });
+  player.addEventListener('stalled', ()=>{ if(!stallTimer) stallTimer=setTimeout(stallFire,8000); });
+}
+// 完全停止播放：暂停 + 销毁 hls 实例 + 清空 src。
+// 队列空时若只 pause 不清 src，控制端点"播放"会把上一首歌的残留流又拉起来（后台出声）。
+function stopPlayback(){
+  try{ if(!player.paused) player.pause(); }catch(e){}
+  if(hls){ try{ hls.destroy(); }catch(e){} hls=null; }
+  currentStreamUrl=null;
+  try{ player.currentTime=0; }catch(e){}
+  try{ player.removeAttribute('src'); player.load(); }catch(e){}
+}
+function loadPlayer(url){
+  currentStreamUrl=url;
+  playMode = (url&&url.indexOf('/stream/')===0) ? 'direct' : 'hls';
+  if(hls){ hls.destroy(); hls=null; }
+  hlsErr = 0;
+  if(window.Hls && Hls.isSupported()){
+    // 渐进式转码的 event playlist 转码完成前没有 ENDLIST，hls.js 会当 live 流
+    // 从 live edge（末尾）起播 → 首次播放从中间开始。startPosition:0 强制从头，
+    // liveSyncDuration 设极大值禁用"落后过多跳回 live edge"，保证渐进转码期间稳定从头播。
+    hls = new Hls({enableWorker:true, lowLatencyMode:false, startPosition:0, liveSyncDuration:Number.MAX_SAFE_INTEGER});
+    hls.loadSource(url);
+    hls.attachMedia(player);
+    hls.on(Hls.Events.MANIFEST_PARSED, ()=>{ hlsErr=0; syncVoiceTrack(); player.play().catch(()=>{}); });
+    // 音轨真正切换完成后刷新按钮文字（切换是异步的，立即读 hls.audioTrack 可能还是旧值）
+    hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, ()=>{ syncVoiceLabel(); sendState(); });
+    hls.on(Hls.Events.ERROR, (ev, data)=>{
+      if(!(data && data.fatal)) return;
+      switch(data.type){
+        case Hls.ErrorTypes.NETWORK_ERROR:
+          if(hlsErr < 3){ hlsErr++; hls.startLoad(); } else { fallbackStream(); }
+          break;
+        case Hls.ErrorTypes.MEDIA_ERROR:
+          if(hlsErr < 3){ hlsErr++; hls.recoverMediaError(); } else { fallbackStream(); }
+          break;
+        default: fallbackStream();
+      }
+    });
+  } else {
+    playNativeHLS(url);
+  }
+}
+function playNativeHLS(url){
+  // 原生 HLS：安卓/电视浏览器对 m3u8 支持普遍较好，无需 MSE/hls.js。
+  try{
+    player.src = url;
+    // 原生 HLS 的音轨默认选择各浏览器策略不一，元数据就绪后按 vocal_track 显式校正一次
+    player.onloadedmetadata = ()=>{ player.onloadedmetadata=null; try{ syncVoiceTrack(); }catch(e){} };
+    player.onerror = ()=>{
+      player.onerror = null;
+      fallbackStream();
+    };
+    player.play().catch(()=>{ fallbackStream(); });
+  }catch(e){ fallbackStream(); }
+}
+function fallbackStream(){
+  // 必须先销毁 hls 实例，否则原生 src 与 hls.js 的 MSE 接管互相冲突，
+  // 会导致暂停/重唱无响应、画面卡死。
+  if(hls){ hls.destroy(); hls=null; }
+  if(!currentSongId) return;
+  playMode='direct';
+  // 多音轨歌必须带 track 参数：浏览器（Chrome/Chromium）没有 audioTracks 切换 API，
+  // 直接给源文件只会播第 0 轨，后台标注的"原唱在哪一轨"就完全失效了。
+  // 服务端是 -c copy 重封装（视频不重编码），CPU 开销很低；单音轨歌仍走原文件 Range 直传。
+  const vt=(curVocalTrack===0||curVocalTrack===1)?curVocalTrack:0;
+  const phys=(voiceMode==='original')?vt:(1-vt);
+  lastDirectTrack=(curAudioTracks>=2)?phys:-1;
+  player.src = curAudioTracks>=2 ? `/stream/${currentSongId}?track=${phys}` : `/stream/${currentSongId}`;
+  stalledOut=true; // 已降级直连：stall 看门狗只对原生流重试一次，避免死循环
+  player.play().catch(()=>{});
+}
+function renderQueue(){
+  const list=document.getElementById('qp-list');
+  const visible=queueData.filter(q=>!q.is_autoplay);
+  document.getElementById('qp-count').textContent=visible.length+' 首';
+  list.innerHTML='';
+  const mb=queueMoveBounds(visible);
+  visible.forEach((q,i)=>{
+    const d=document.createElement('div');
+    d.className='qitem'+(q.status==='playing'?' playing':'');
+    const ops=q.status==='playing'
+      ?''
+      :`<div class="qops">
+          <button class="qop" title="上移" onclick="queueMove(${q.queue_id},'up',event)"${mb.first[q.is_top?1:0]===i?' disabled':''}>↑</button>
+          <button class="qop" title="下移" onclick="queueMove(${q.queue_id},'down',event)"${mb.last[q.is_top?1:0]===i?' disabled':''}>↓</button>
+          <button class="qop" title="置顶" onclick="queueTop(${q.queue_id},event)">⬆</button>
+          <button class="qop del" title="删除" onclick="queueDel(${q.queue_id},event)">✕</button>
+        </div>`;
+    d.innerHTML=`<div class="qn">${q.status==='playing'?'♪':i+1}</div>
+      <div class="qi"><div class="qt">${esc(q.title)}</div><div class="qm">${esc(q.artist||'')} · ${esc(q.nickname||'')}</div></div>${ops}`;
+    list.appendChild(d);
+  });
+  list.scrollTop=list.scrollHeight;
+}
+
+// 已点列表操作：上移 / 下移 / 置顶 / 删除（服务端广播后队列自动刷新）
+function queueMove(id,dir,ev){ if(ev)ev.stopPropagation(); fetch(withRoom('/api/queue/'+id+'/move'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({dir})}).catch(()=>{}); }
+// 上移/下移边界：同房间内按 is_top 分组，每组第一首禁↑、最后一首禁↓
+function queueMoveBounds(list){
+  const first={}, last={};
+  list.forEach((x,i)=>{
+    if(x.status!=='waiting') return;
+    const k=x.is_top?1:0;
+    if(first[k]===undefined) first[k]=i;
+    last[k]=i;
+  });
+  return {first,last};
+}
+function queueTop(id,ev){ if(ev)ev.stopPropagation(); fetch(withRoom('/api/queue/'+id+'/top'),{method:'POST'}).catch(()=>{}); }
+function queueDel(id,ev){
+  if(ev)ev.stopPropagation();
+  if(!confirm('从已点列表移除这首歌？')) return;
+  fetch(withRoom('/api/queue/'+id),{method:'DELETE'}).catch(()=>{});
+}
+
+player.addEventListener('ended',()=>{ fetch(withRoom('/api/queue/next'),{method:'POST'}).catch(()=>{}); });
+
+// 本地按钮：直接执行 + 广播状态（不依赖 WS 回环，PAD/手机收到 control 是远程指令）。
+function togglePlay(){
+  if(!currentSongId){ return; } // 队列空：无歌可播，忽略
+  if(player.paused){ player.play().catch(()=>{}); } else { player.pause(); }
+  sendState();
+}
+function doRepeat(){
+  if(!currentSongId){ return; } // 队列空：无歌可播，忽略
+  try{ if(player.readyState>=1) player.currentTime=0; }catch(e){}
+  player.play().catch(()=>{});
+  sendState();
+}
+function doNext(){
+  fetch(withRoom('/api/queue/next'),{method:'POST'}).catch(()=>{});
+}
+// 音量：音频接入 Web Audio（均衡器）后元素 volume 失效，需同时驱动 GainNode
+let masterGain=null;
+function getVolume(){ return masterGain ? masterGain.gain.value : player.volume; }
+function setVolume(v){
+  v=Math.max(0,Math.min(1,v));
+  if(masterGain){ masterGain.gain.value=v; player.volume=1; }
+  else{ player.volume=v; }
+}
+function showVolumeTip(){
+  let tip=document.getElementById('effect-tip');
+  if(!tip){ tip=document.createElement('div'); tip.id='effect-tip'; document.body.appendChild(tip); }
+  tip.textContent='🔊 音量 '+Math.round(getVolume()*100)+'%';
+  tip.classList.remove('show'); void tip.offsetWidth; tip.classList.add('show');
+  clearTimeout(tip._tm); tip._tm=setTimeout(()=>tip.classList.remove('show'),1400);
+}
+function doVolume(d){
+  setVolume(getVolume() + d*0.1);
+  showVolumeTip();
+}
+function toggleFullscreen(){
+  if(document.fullscreenElement){ document.exitFullscreen().catch(()=>{}); }
+  else{ document.documentElement.requestFullscreen().catch(()=>{}); }
+}
+
+// ===== 互动氛围音效（Web Audio 合成，无需音频文件）：手机端发送 effect 消息触发 =====
+let _actx=null;
+function getAudioCtx(){ if(!_actx){ _actx=new (window.AudioContext||window.webkitAudioContext)(); } return _actx; }
+async function ensureAudio(){
+  const ctx=getAudioCtx(); if(!ctx) return false;
+  if(ctx.state==='suspended'){ try{ await ctx.resume(); }catch(e){} }
+  return ctx.state==='running';
+}
+// 浏览器自动播放限制：首次点击/按键/触摸大屏即解锁音效（KTV场景下，大屏被按过遥控OK键
+// 或点过一次屏幕后，后续所有氛围音效都能正常出声；播放歌曲时音频通道已解锁也会顺带恢复）
+['pointerdown','keydown','touchstart'].forEach(ev=>window.addEventListener(ev,()=>{
+  ensureAudio().then(ok=>{
+    if(ok){ const tip=document.getElementById('effect-tip');
+      if(tip){ tip.textContent='🔊 音效已开启'; tip.classList.add('show'); clearTimeout(tip._tm);
+        tip._tm=setTimeout(()=>tip.classList.remove('show'),1600); } }
+  });
+},{once:true}));
+function effectNoise(ctx,dur){
+  const buf=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*dur),ctx.sampleRate);
+  const d=buf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
+  return buf;
+}
+// 优先播放真实音效文件（web/tv/sfx/<name>.mp3 / .wav），不存在或失败回退 Web Audio 合成。
+// 文件命名：cheer.mp3(欢呼) applause.mp3(鼓掌) scream.mp3(尖叫) whistle.mp3(口哨)
+//            boo.mp3(喝倒彩) encore.mp3(再来一首)，支持 mp3 / wav 任选其一。
+function playSfxFile(name){
+  return new Promise(resolve=>{
+    let tried=0;
+    const tryNext=()=>{
+      tried++;
+      const ext=tried===1?'mp3':(tried===2?'wav':null);
+      if(!ext){ resolve(false); return; }
+      const a=new Audio(`/tv/sfx/${name}.${ext}`);
+      a.volume=0.95;
+      const fail=()=>{ a.onplay=null; a.onerror=null; tryNext(); };
+      a.onerror=fail;
+      a.onplay=()=>{ a.onplay=null; a.onerror=null; a.onended=()=>resolve(true); };
+      a.play().catch(fail);
+    };
+    tryNext();
+  });
+}
+async function playEffect(name,by){
+  const ctx=getAudioCtx(); if(!ctx) return;
+  const label={cheer:'欢呼',applause:'鼓掌',scream:'尖叫',whistle:'口哨',boo:'喝倒彩',encore:'再来一首'}[name]||name;
+  showEffectToast(by||'匿名歌手',label);
+  showEffectEmoji(name);
+  const ok=await ensureAudio();
+  if(!ok){
+    // 浏览器自动播放限制拦截了音效：提示用户在大屏上点一次屏幕/遥控OK键即可开启
+    let tip=document.getElementById('effect-tip');
+    if(!tip){ tip=document.createElement('div'); tip.id='effect-tip'; document.body.appendChild(tip); }
+    tip.textContent='⚠️ 音效被浏览器拦截：请在大屏上点击一次屏幕开启音效';
+    tip.classList.remove('show'); void tip.offsetWidth; tip.classList.add('show');
+    clearTimeout(tip._tm); tip._tm=setTimeout(()=>tip.classList.remove('show'),3600);
+    return;
+  }
+  const usedFile=await playSfxFile(name);
+  if(usedFile) return;
+  const t=ctx.currentTime;
+  switch(name){
+    case 'cheer':{
+      const src=ctx.createBufferSource(); src.buffer=effectNoise(ctx,2.8);
+      const bp=ctx.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value=1000; bp.Q.value=0.6;
+      const g=ctx.createGain();
+      g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(0.7,t+0.25);
+      const lfo=ctx.createOscillator(); lfo.frequency.value=7;
+      const lg=ctx.createGain(); lg.gain.value=0.2; lfo.connect(lg); lg.connect(g.gain);
+      g.gain.exponentialRampToValueAtTime(0.5,t+2.6); g.gain.exponentialRampToValueAtTime(0.0001,t+2.8);
+      src.connect(bp); bp.connect(g); g.connect(ctx.destination);
+      src.start(t); lfo.start(t); src.stop(t+2.85); lfo.stop(t+2.85); break;
+    }
+    case 'applause':{
+      const n=Math.floor(28+Math.random()*36);
+      for(let i=0;i<n;i++){
+        const st=t+Math.random()*2.2;
+        const src=ctx.createBufferSource(); src.buffer=effectNoise(ctx,0.06);
+        const hp=ctx.createBiquadFilter(); hp.type='highpass'; hp.frequency.value=1200;
+        const g=ctx.createGain(); g.gain.setValueAtTime(0.45*Math.random()+0.18,st);
+        g.gain.exponentialRampToValueAtTime(0.001,st+0.045);
+        src.connect(hp); hp.connect(g); g.connect(ctx.destination);
+        src.start(st); src.stop(st+0.07);
+      } break;
+    }
+    case 'scream':{
+      const src=ctx.createOscillator(); src.type='sawtooth';
+      src.frequency.setValueAtTime(700,t); src.frequency.exponentialRampToValueAtTime(1500,t+0.5);
+      const vib=ctx.createOscillator(); vib.frequency.value=9; const vg=ctx.createGain(); vg.gain.value=70;
+      vib.connect(vg); vg.connect(src.frequency);
+      const n=ctx.createBufferSource(); n.buffer=effectNoise(ctx,1.1);
+      const bp=ctx.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value=1800; bp.Q.value=1;
+      const g=ctx.createGain(); g.gain.setValueAtTime(0.0001,t);
+      g.gain.exponentialRampToValueAtTime(0.42,t+0.1); g.gain.exponentialRampToValueAtTime(0.0001,t+1.1);
+      src.connect(g); n.connect(bp); bp.connect(g); g.connect(ctx.destination);
+      src.start(t); vib.start(t); n.start(t); src.stop(t+1.15); vib.stop(t+1.15); n.stop(t+1.15); break;
+    }
+    case 'whistle':{
+      const src=ctx.createOscillator(); src.type='sine';
+      src.frequency.setValueAtTime(2300,t); src.frequency.exponentialRampToValueAtTime(3000,t+0.25);
+      src.frequency.exponentialRampToValueAtTime(2500,t+0.7);
+      const vib=ctx.createOscillator(); vib.frequency.value=11; const vg=ctx.createGain(); vg.gain.value=35;
+      vib.connect(vg); vg.connect(src.frequency);
+      const g=ctx.createGain(); g.gain.setValueAtTime(0.0001,t);
+      g.gain.exponentialRampToValueAtTime(0.3,t+0.08); g.gain.exponentialRampToValueAtTime(0.0001,t+0.75);
+      src.connect(g); g.connect(ctx.destination);
+      src.start(t); vib.start(t); src.stop(t+0.8); vib.stop(t+0.8); break;
+    }
+    case 'boo':{
+      const src=ctx.createOscillator(); src.type='sawtooth';
+      src.frequency.setValueAtTime(180,t); src.frequency.exponentialRampToValueAtTime(85,t+0.7);
+      const lp=ctx.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=400;
+      const n=ctx.createBufferSource(); n.buffer=effectNoise(ctx,1.2);
+      const g=ctx.createGain(); g.gain.setValueAtTime(0.0001,t);
+      g.gain.exponentialRampToValueAtTime(0.35,t+0.12); g.gain.exponentialRampToValueAtTime(0.0001,t+1.15);
+      src.connect(lp); lp.connect(g); n.connect(g); g.connect(ctx.destination);
+      src.start(t); n.start(t); src.stop(t+1.2); n.stop(t+1.2); break;
+    }
+    case 'encore':{
+      [660,880].forEach((f,i)=>{
+        const o=ctx.createOscillator(); o.type='sine'; o.frequency.value=f;
+        const g=ctx.createGain(); const st=t+i*0.12;
+        g.gain.setValueAtTime(0.0001,st); g.gain.exponentialRampToValueAtTime(0.4,st+0.02);
+        g.gain.exponentialRampToValueAtTime(0.001,st+0.5);
+        o.connect(g); g.connect(ctx.destination); o.start(st); o.stop(st+0.55);
+      }); break;
+    }
+  }
+}
+// ===== 弹幕（手机端「氛围」面板发送，TV 与安卓端统一滚动显示）=====
+const DM_LANES=[0.17,0.28,0.39,0.50];   // 屏幕高度比例：避开顶部字幕和底部控制条
+let _dmLane=0;
+function escDm(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function showDanmaku(text,by){
+  text=(text==null?'':String(text)).trim(); if(!text) return;
+  if(text.length>60) text=text.slice(0,60);
+  let layer=document.getElementById('danmaku-layer');
+  if(!layer){ layer=document.createElement('div'); layer.id='danmaku-layer'; document.body.appendChild(layer); }
+  while(layer.children.length>=20) layer.removeChild(layer.firstChild);   // 最多同时 20 条
+  const el=document.createElement('div');
+  el.className='dm-item';
+  const who=(by==null?'':String(by)).trim();
+  el.innerHTML=(who?'<span class="dm-nick">'+escDm(who)+'</span>':'')+escDm(text);
+  el.style.top=(DM_LANES[_dmLane++%DM_LANES.length]*100)+'%';
+  el.style.fontSize=(30+Math.min(12,text.length/4))+'px';
+  const dur=8+Math.min(6,text.length*0.12);
+  el.style.animationDuration=dur.toFixed(1)+'s';
+  layer.appendChild(el);
+  setTimeout(()=>{ if(el.parentNode) el.parentNode.removeChild(el); },dur*1000+400);
+}
+
+// 氛围表情：收到互动时抛 3 个大号 emoji（样式与安卓端保持一致）
+const EFFECT_EMOJI={cheer:'🎉',applause:'👏',scream:'😱',whistle:'🎺',boo:'👎',encore:'🔄'};
+function showEffectEmoji(name){
+  const em=EFFECT_EMOJI[name]; if(!em) return;
+  for(let i=0;i<3;i++){
+    setTimeout(()=>{
+      const el=document.createElement('div');
+      el.className='dm-emoji'; el.textContent=em;
+      el.style.left=(42+Math.random()*16)+'%';
+      el.style.top=(46+Math.random()*16)+'%';
+      el.style.fontSize=Math.round(96+Math.random()*70)+'px';
+      document.body.appendChild(el);
+      setTimeout(()=>{ if(el.parentNode) el.parentNode.removeChild(el); },2600);
+    },i*130);
+  }
+}
+
+function showEffectToast(by,label){
+  let el=document.getElementById('effect-toast');
+  if(!el){ el=document.createElement('div'); el.id='effect-toast'; document.body.appendChild(el); }
+  el.innerHTML=`🎉 ${by} · ${label}`;
+  el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+  clearTimeout(el._tm); el._tm=setTimeout(()=>el.classList.remove('show'),2600);
+}
+
+function handleControl(action, msg){
+  switch(action){
+    case 'play_pause':
+      if(!currentSongId){ break; } // 队列空：无歌可播，忽略（避免后台播放上一首残留声音）
+      if(player.paused){ player.play().catch(()=>{}); } else { player.pause(); }
+      sendState(); break;
+    case 'voice': {
+      // 服务端广播的目标音轨（to=original/accompaniment）：直接对齐，不做翻转。
+      // 之前盲目 toggle 会把自己刚切换的结果又翻回去，形成回环（日志里"伴唱→原唱→忽略重复"）。
+      const to=msg && msg.to;
+      if(to==='original'||to==='accompaniment'){
+        // 不再用 "值相同就跳过"：HLS 重挂/降级直连后实际音轨可能与 voiceMode 漂移，
+        // 无条件重应用一遍（syncVoiceTrack 内部会比对真实 audioTrack，不会重复切换）。
+        voiceMode=to;
+        syncVoiceTrack();
+        if(playMode==='direct') reloadDirectTrack();
+      } else { toggleVoice(); }
+      break;
+    }
+    case 'repeat':
+      if(!currentSongId){ break; } // 队列空：无歌可播，忽略
+      try{ if(player.readyState>=1) player.currentTime=0; }catch(e){}
+      player.play().catch(()=>{}); sendState(); break;
+    case 'next': fetch(withRoom('/api/queue/next'),{method:'POST'}).catch(()=>{}); break;
+    case 'sync':
+      // 后台「启用同步」开关：立即生效，不用等下一次设置轮询
+      syncEnabled = !!(msg && msg.on);
+      if(syncEnabled) setTimeout(reportState, 300);
+      break;
+    case 'volume_up': setVolume(getVolume()+0.1); showVolumeTip(); break;
+    case 'volume_down': setVolume(getVolume()-0.1); showVolumeTip(); break;
+    // PAD 现代主题音量滑块：绝对音量（0-100）
+    case 'volume':
+      if(msg && typeof msg.value === 'number'){
+        setVolume(msg.value/100);
+        showVolumeTip();
+      }
+      break;
+    case 'eq':
+      if(msg && msg.gains) applyEQ(msg.gains);
+      // 远端（PAD）手调 DIY：更新 DIY 值并同步选择；选固定预设则只同步高亮
+      if(msg && msg.gains){
+        if(msg.preset==='diy' || !msg.preset){
+          eqPresets.diy = (msg.gains||[]).map(g=>parseFloat(g)||0);
+          try{ localStorage.setItem(EQ_STORAGE,'diy'); }catch(e){}
+          syncEqButtons();
+        } else if(msg.preset && eqPresets[msg.preset]){
+          try{ localStorage.setItem(EQ_STORAGE,msg.preset); }catch(e){}
+          syncEqButtons();
+        }
+      }
+      break;
+    case 'random':{
+      // 手机端点歌台随机开关：网页 TV 跟随刷新按钮状态（仅本机记忆，不写服务端）
+      const on=(msg&&typeof msg.on==='boolean')?msg.on:!randomOn;
+      try{ localStorage.setItem(RANDOM_KEY,on?'1':'0'); }catch(e){}
+      setRandomUI(on); randomTip(on);
+      break;
+    }
+    case 'queue_panel':{
+      // PAD 端「隐藏已点列表」：只切网页 TV 的右侧列表显示，不动队列，也不影响安卓端
+      const on=(msg&&typeof msg.on==='boolean')?msg.on:!document.body.classList.contains('hide-queue');
+      setQueuePanelVisible(on);
+      break;
+    }
+  }
+}
+
+// ---------- 均衡器（Web Audio，10 段 peaking） ----------
+let audioCtx=null, eqFilters=[];
+function initEQ(){
+  if(audioCtx) return;
+  try{
+    audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+    const src=audioCtx.createMediaElementSource(player);
+    // 元素音量交由 GainNode 承担，避免接入 Web Audio 后 volume 设置无效
+    const vol=player.volume;
+    masterGain=audioCtx.createGain();
+    masterGain.gain.value=vol;
+    player.volume=1;
+    const freqs=[60,170,310,600,1000,3000,6000,12000,14000,16000];
+    let prev=src;
+    freqs.forEach(f=>{
+      const flt=audioCtx.createBiquadFilter();
+      flt.type='peaking'; flt.frequency.value=f; flt.Q.value=1.1; flt.gain.value=0;
+      prev.connect(flt); prev=flt; eqFilters.push(flt);
+    });
+    prev.connect(masterGain);
+    masterGain.connect(audioCtx.destination);
+  }catch(e){ console.error('EQ init failed', e); }
+}
+function applyEQ(gains){
+  initEQ();
+  if(!eqFilters.length) return;
+  (gains||[]).forEach((g,i)=>{ if(eqFilters[i]) eqFilters[i].gain.value = parseFloat(g)||0; });
+}
+// 浏览器自动播放策略：用户手势链外启动的播放需显式 resume；顺带恢复氛围音效上下文
+player.addEventListener('play', ()=>{
+  if(audioCtx && audioCtx.state==='suspended') audioCtx.resume().catch(()=>{});
+  ensureAudio();
+  sendState();
+});
+function toggleVoice(){
+  voiceMode=voiceMode==='original'?'accompaniment':'original';
+  syncVoiceTrack();
+  // 直连模式：单路流没有 audioTracks，带 track 参数从当前位置重新拉流（服务端现场转封装）
+  if(playMode==='direct') reloadDirectTrack();
+  if(currentSongId){
+    fetch(withRoom('/api/voice/switch'),{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({song_id:currentSongId,mode:'tracks',to:voiceMode})}).catch(()=>{});
+  }
+  sendState();
+}
+// 音轨切换：优先按 vocal_track（库里的权威标注）做物理轨索引映射——
+// master.m3u8 的 EXT-X-MEDIA 顺序与源文件物理轨序一致，索引比"轨道名"可靠：
+// 后台改了标注但转码缓存没重建时，缓存里的轨道名仍是旧的，按名字匹配会选错。
+// 名字匹配只作为兜底（3 轨以上/无 vocal_track 标注的单轨歌）。
+function syncVoiceTrack(){
+  const want = voiceMode==='original' ? '原唱' : '伴奏';
+  let applied=false;
+  if(curVocalTrack===0||curVocalTrack===1){
+    const idx = voiceMode==='original' ? curVocalTrack : (1-curVocalTrack);
+    if(hls && hls.audioTracks && hls.audioTracks.length>idx){
+      if(hls.audioTrack!==hls.audioTracks[idx].id) hls.audioTrack=hls.audioTracks[idx].id;
+      applied=true;
+    } else if(!hls && player.audioTracks && player.audioTracks.length>idx){
+      for(let i=0;i<player.audioTracks.length;i++){ player.audioTracks[i].enabled=(i===idx); }
+      applied=true;
+    }
+  }
+  if(!applied && hls && hls.audioTracks && hls.audioTracks.length){
+    const t=hls.audioTracks.find(x=>x.name===want);
+    if(t){ if(hls.audioTrack!==t.id) hls.audioTrack=t.id; applied=true; }
+  }
+  if(!applied && hls && hls.audioTracks && hls.audioTracks.length){
+    let idx=voiceMode==='original'?0:1;
+    if(curVocalTrack===0||curVocalTrack===1){
+      idx=(idx===0)?curVocalTrack:(1-curVocalTrack);
+    }
+    if(hls.audioTracks.length>idx){
+      if(hls.audioTrack!==hls.audioTracks[idx].id) hls.audioTrack=hls.audioTracks[idx].id;
+      applied=true;
+    }
+  }
+  // 直连（/stream 单路流）拿不到 audioTracks：这里不自动重拉（否则每首都会触发转码），
+  // 只在用户明确点原唱/伴唱时由 toggleVoice / handleControl 调 reloadDirectTrack。
+  syncVoiceLabel();
+  // 把"实际生效"的音轨回写为当前意图，并广播给控制端（手机/PAD/房间管理页）
+  const real = actualVoice();
+  if(real==='original'){
+    voiceMode='original';
+  }else if(real==='accompaniment'){
+    voiceMode='accompaniment';
+  }
+  // 切歌/切轨/重挂后都推一次，让 PAD、安卓端、房间管理页立刻跟上实际音轨
+  sendState();
+}
+
+// 当前"实际在放"的音轨。以播放器真实选择为准，而不是用户意图 voiceMode。
+function actualVoice(){
+  // 1) HLS：按物理轨序 + vocal_track 判定（EXT-X-MEDIA 顺序=物理轨序）。
+  //    不用"轨道名"判定——缓存里的名字可能是改标注前的旧值。
+  if(hls && hls.audioTracks && hls.audioTracks.length && (curVocalTrack===0||curVocalTrack===1)){
+    const idx=hls.audioTracks.findIndex(x=>x.id===hls.audioTrack);
+    if(idx>=0) return idx===curVocalTrack?'original':'accompaniment';
+    return voiceMode; // 还没选上音轨（audioTrack=-1）：别猜
+  }
+  // 2) HLS 无 vocal_track 标注（3 轨等）：退回轨道名
+  if(hls && hls.audioTracks && hls.audioTracks.length){
+    const cur=hls.audioTracks.find(x=>x.id===hls.audioTrack);
+    if(cur && cur.name==='原唱') return 'original';
+    if(cur && cur.name==='伴奏') return 'accompaniment';
+  }
+  // 3) 直连单路流：按 URL 上的 track 参数与 vocal_track 比较
+  const src=player.src||'';
+  if(src.indexOf('/stream/')>=0 && (curVocalTrack===0||curVocalTrack===1)){
+    const m=src.match(/[?&]track=(\d+)/);
+    // 未指定音轨时浏览器默认第 0 轨
+    const t=m?parseInt(m[1],10):0;
+    return (t===curVocalTrack)?'original':'accompaniment';
+  }
+  // 4) 原生播放的 audioTracks（部分浏览器/封装支持）
+  if(!hls && player.audioTracks && player.audioTracks.length>=2 && (curVocalTrack===0||curVocalTrack===1)){
+    for(let i=0;i<player.audioTracks.length;i++){
+      if(player.audioTracks[i].enabled) return (i===curVocalTrack)?'original':'accompaniment';
+    }
+  }
+  return voiceMode;
+}
+
+// 直连模式切音轨：/stream 只输出一路音轨，无法原地切换，
+// 只能带 track 参数从当前位置重新请求（服务端现场封装单音轨，不落盘）。
+function reloadDirectTrack(){
+  if(!currentSongId) return false;
+  const src=player.src||'';
+  if(src.indexOf('/stream/')<0) return false;
+  const vt=(curVocalTrack===0||curVocalTrack===1)?curVocalTrack:0;
+  const t=(voiceMode==='original')?vt:(1-vt);
+  if(lastDirectTrack===t && /[?&]track=/.test(src)) return false; // 已经在这条轨上，别重复拉流
+  lastDirectTrack=t;
+  const pos=Math.max(0,(player.currentTime||0));
+  const wasPaused=player.paused;
+  try{
+    player.src=`/stream/${currentSongId}?track=${t}&start=${Math.round(pos*1000)}`;
+    player.play().then(()=>{ if(wasPaused){ try{ player.pause(); }catch(e){} } }).catch(()=>{});
+    return true;
+  }catch(e){ return false; }
+}
+// 控制栏音轨文字：显示"点击后将切换到的目标"（与安卓 TV 端一致）：
+// 当前播原唱 → 显示"伴奏"；当前播伴奏 → 显示"原唱"。
+function syncVoiceLabel(){
+  const vt=document.getElementById('cb-voice-txt');
+  if(!vt) return;
+  let curName='';
+  if(hls && hls.audioTracks && hls.audioTracks.length){
+    const cur=hls.audioTracks.find(x=>x.id===hls.audioTrack);
+    if(cur && cur.name) curName=cur.name;
+  }
+  const isOriginal = curName ? (curName==='原唱') : (voiceMode==='original');
+  vt.textContent = isOriginal ? '伴奏' : '原唱';
+}
+function sendCtrl(action, payload){ if(ws&&ws.readyState===1) ws.send(JSON.stringify(Object.assign({type:'control',action}, payload||{}))); }
+
+// ---------- 均衡器预设（KTV 场景，10 段 peaking，无需手动调） ----------
+const EQ_STORAGE='ktv_eq_preset';
+const eqPresets={
+  flat:[0,0,0,0,0,0,0,0,0,0],      // 原声：不修饰
+  pop:[3,2,1,0,1,2,3,4,4,3],       // 流行：中高频稍亮
+  rock:[5,4,2,0,-1,0,3,4,5,5],     // 摇滚：低音强劲、高音清晰
+  dance:[7,5,3,0,-1,-1,2,4,5,5],   // 舞曲：重低音
+  vocal:[0,0,2,4,5,4,2,0,-1,-2],   // 人声：突出中频，适合抒情
+  diy:[0,0,0,0,0,0,0,0,0,0],       // DIY：值由 PAD 端手动调整同步过来
+};
+function eqTip(){
+  const pop=document.getElementById('eq-pop');
+  const show=!pop.classList.contains('show');
+  if(show) syncEqButtons();
+  pop.classList.toggle('show',show);
+}
+function applyPreset(name){
+  const g=eqPresets[name]||eqPresets.flat;
+  applyEQ(g);
+  try{ localStorage.setItem(EQ_STORAGE,name); }catch(e){}
+  document.getElementById('eq-pop').classList.remove('show');
+  syncEqButtons();
+  flash(document.getElementById('cb-eq'));
+  // 广播给 PAD/手机：它们收到后同步显示与高亮
+  sendCtrl('eq',{gains:g, preset:name});
+}
+function syncEqButtons(){
+  let cur='flat';
+  try{ cur=localStorage.getItem(EQ_STORAGE)||'flat'; }catch(e){}
+  document.querySelectorAll('#eq-presets .eqp').forEach(b=>{
+    b.classList.toggle('on', b.dataset.eq===cur);
+  });
+}
+// 刷新页面后 audioCtx 重建，播放时恢复上次选择的预设
+player.addEventListener('play',()=>{
+  let cur='flat';
+  try{ cur=localStorage.getItem(EQ_STORAGE)||'flat'; }catch(e){}
+  if(eqPresets[cur]) applyEQ(eqPresets[cur]);
+});
+function flash(el){
+  const old=el.style.background;
+  el.style.background='rgba(54,217,247,.5)';
+  setTimeout(()=>{ el.style.background=old; }, 250);
+}
+function sendState(){
+  if(!syncEnabled) return;
+  if(ws&&ws.readyState===1) ws.send(JSON.stringify({type:'state',paused:player.paused,voice:actualVoice()}));
+}
+function sendProgress(){
+  if(!syncEnabled) return; // 后台「启用同步」关掉后停止上报（PAD 与房间管理页都不再跟随）
+  if(ws&&ws.readyState===1&&currentQueueId){
+    ws.send(JSON.stringify({type:'progress',queueId:currentQueueId,currentTime:player.currentTime||0,duration:player.duration||null,paused:player.paused}));
+  }
+}
+setInterval(sendProgress,3000);
+// 暂停/继续/拖动时立刻推一次，别等下一个 3 秒周期——否则后台预览会慢半拍、产生偏移
+player.addEventListener('pause', ()=>setTimeout(sendProgress,150));
+player.addEventListener('play', ()=>setTimeout(sendProgress,150));
+player.addEventListener('seeked', ()=>setTimeout(sendProgress,150));
+
+// ---------- 下一首 HLS 预热（参照安卓端行为） ----------
+// 当前歌曲播放超过 30s 且处于 HLS 播放模式（hls.js 或原生 m3u8）时，
+// 若队列里还有下一首，调 POST /api/preload 提前触发服务端转码，切歌时秒开。
+// 每首歌只预热一次，切歌后重置（handleQueue 里 clear）；
+// 已降级 /stream 直出兜底模式时跳过（直连不依赖 HLS 转码缓存，无需预热）。
+let preloadedIds=new Set();
+function maybePreloadNext(){
+  if(!currentQueueId||!currentSongId) return;
+  if((player.currentTime||0)<=30) return;
+  const hlsMode=!!hls||(player.src&&player.src.indexOf('/hls/')>=0);
+  if(!hlsMode) return;
+  const next=queueData.find(q=>q.status==='waiting');
+  if(!next||!next.song_id||preloadedIds.has(next.song_id)) return;
+  preloadedIds.add(next.song_id);
+  fetch('/api/preload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({song_id:next.song_id})}).catch(()=>{});
+}
+setInterval(maybePreloadNext,3000);
+
+// ===== 进度条（常驻、不自动隐藏，支持拖拽 seek） =====
+let currentDur=0, sbDragging=false;
+function fmtTime(s){
+  s=Math.max(0,Math.floor(s||0));
+  const m=Math.floor(s/60), ss=s%60;
+  return (m<10?'0':'')+m+':'+(ss<10?'0':'')+ss;
+}
+function updateSeekbar(){
+  const sb=document.getElementById('seekbar');
+  if(!currentQueueId||!currentSongId){ sb.classList.add('hide'); return; }
+  sb.classList.remove('hide');
+  let dur=currentDur;
+  if(!dur||!isFinite(dur)){ const d=player.duration; if(d&&isFinite(d)) dur=d; }
+  const cur=player.currentTime||0;
+  document.getElementById('sb-cur').textContent=fmtTime(cur);
+  document.getElementById('sb-dur').textContent=fmtTime(dur||0);
+  const pct=dur>0?Math.min(100,cur/dur*100):0;
+  document.getElementById('sb-fill').style.width=pct+'%';
+  document.getElementById('sb-thumb').style.left=pct+'%';
+}
+player.addEventListener('timeupdate',()=>{ if(!sbDragging) updateSeekbar(); });
+setInterval(()=>{ if(!sbDragging) updateSeekbar(); },2000);
+
+(function initSeekbar(){
+  const tr=document.getElementById('sb-track');
+  if(!tr) return;
+  function posToSec(e){
+    const r=tr.getBoundingClientRect();
+    const x=(e.clientX||r.left)-r.left;
+    const pct=Math.max(0,Math.min(1,x/r.width));
+    let dur=currentDur;
+    if(!dur||!isFinite(dur)){ const d=player.duration; if(d&&isFinite(d)) dur=d; }
+    return {pct, sec:(dur||0)*pct};
+  }
+  function paint(pct,sec){
+    document.getElementById('sb-fill').style.width=(pct*100)+'%';
+    document.getElementById('sb-thumb').style.left=(pct*100)+'%';
+    document.getElementById('sb-cur').textContent=fmtTime(sec);
+  }
+  tr.addEventListener('pointerdown',e=>{
+    if(!currentQueueId) return;
+    sbDragging=true;
+    tr.classList.add('drag');
+    const {pct,sec}=posToSec(e);
+    paint(pct,sec);
+    if(tr.setPointerCapture) tr.setPointerCapture(e.pointerId);
+  });
+  tr.addEventListener('pointermove',e=>{
+    if(!sbDragging) return;
+    const {pct,sec}=posToSec(e);
+    paint(pct,sec);
+  });
+  function endDrag(e){
+    if(!sbDragging) return;
+    sbDragging=false;
+    tr.classList.remove('drag');
+    const {sec}=posToSec(e);
+    seekTo(sec);
+  }
+  tr.addEventListener('pointerup',endDrag);
+  tr.addEventListener('pointercancel',()=>{ sbDragging=false; tr.classList.remove('drag'); });
+})();
+
+function seekTo(sec){
+  if(!currentSongId||sec<0) return;
+  if(hls){
+    // HLS：已转码部分可即时跳转，未转码部分等转码跟上
+    try{ player.currentTime=sec; player.play().catch(()=>{}); }catch(e){}
+  } else if(player.src&&player.src.includes('/stream/')&&/[?&]track=/.test(player.src)){
+    // 直连转码流（多音轨/strm 指定轨）：不支持 Range，带 start 重新请求
+    const base=player.src.split('?')[0];
+    const m=player.src.match(/[?&]track=(\d+)/);
+    const qs='track='+(m?m[1]:'')+'&start='+Math.round(sec*1000);
+    player.src=base+'?'+qs;
+    player.play().catch(()=>{});
+  } else {
+    // 直连单音轨（Range）/原生：直接 currentTime
+    try{ player.currentTime=sec; player.play().catch(()=>{}); }catch(e){}
+  }
+}
+
+// ===== 空闲随机播放（本地开关：默认 OFF，状态存本机 localStorage，不依赖服务端设置） =====
+// ===== 随机开关（三端同步：状态以服务端 settings.autoplay_random 为准） =====
+let randomOn=false;
+function randomTip(on){
+  let el=document.getElementById('random-tip');
+  if(!el){ el=document.createElement('div'); el.id='random-tip'; document.body.appendChild(el); }
+  el.innerHTML='空闲随机播放：<b>'+(on?'已开启 🔀':'已关闭')+'</b>';
+  el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+  clearTimeout(el._tm); el._tm=setTimeout(()=>el.classList.remove('show'),2200);
+}
+function setRandomUI(on){
+  randomOn=!!on;
+  const b=document.getElementById('cb-random');
+  if(!b) return;
+  b.classList.toggle('on',randomOn);
+  b.innerHTML=randomOn
+    ?'<span class="ci">🔀</span><span class="rtxt">随机中</span><span class="rbadge">ON</span>'
+    :'<span class="ci">🔀</span><span class="rtxt">随机</span><span class="rbadge">OFF</span>';
+}
+function toggleRandom(){
+  const on=!randomOn;
+  setRandomUI(on);
+  randomTip(on);
+  // 写服务端设置，服务端会广播 control random 让所有端同步
+  fetch(withRoom('/api/player/settings'),{method:'PUT',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({autoplay_random:on})}).catch(()=>{});
+}
+// 启动时读取服务端状态（每次新开页面与其它端保持一致）
+function loadRandomSetting(){
+  fetch(withRoom('/api/player/settings')).then(r=>r.json()).then(d=>{
+    if(d && typeof d.autoplay_random==='boolean') setRandomUI(d.autoplay_random);
+  }).catch(()=>{});
+}
+loadRandomSetting();
+// 队列空时随机续播由服务端统一处理（切歌接口按 autoplay_random 随机补一首）
+
+// ===== 已点列表显示/隐藏（PAD 设置「隐藏网页播放端已点列表」控制，默认关闭=正常显示） =====
+function setQueuePanelVisible(visible){
+  document.body.classList.toggle('hide-queue',!visible);
+}
+function loadQueuePanelSetting(){
+  fetch(withRoom('/api/player/settings')).then(r=>r.json()).then(d=>{
+    if(d && typeof d.hide_tv_queue==='boolean') setQueuePanelVisible(!d.hide_tv_queue);
+  }).catch(()=>{});
+}
+loadQueuePanelSetting();
+// 兜底轮询：WS 断线/重连期间也能跟上开关变化
+setInterval(loadQueuePanelSetting,15000);
+
+// ===== 全屏控制栏悬浮自动隐藏（无操作 4 秒隐藏，有操作恢复） =====
+let fsHideTimer=null;
+function scheduleFsHide(){
+  const cbar=document.getElementById('controlbar');
+  cbar.classList.remove('hide-ui');
+  clearTimeout(fsHideTimer);
+  fsHideTimer=setTimeout(()=>{
+    if(document.fullscreenElement) cbar.classList.add('hide-ui');
+  },4000);
+}
+document.addEventListener('fullscreenchange',()=>{
+  const cbar=document.getElementById('controlbar');
+  if(document.fullscreenElement){
+    cbar.classList.remove('hide-ui');
+    scheduleFsHide();
+  } else {
+    clearTimeout(fsHideTimer);
+    cbar.classList.remove('hide-ui');
+  }
+});
+['mousemove','pointerdown','keydown','touchstart'].forEach(ev=>{
+  document.addEventListener(ev,()=>{ if(document.fullscreenElement) scheduleFsHide(); });
+});
+player.addEventListener('pause',sendState);
+player.addEventListener('play',sendState);
+function esc(s){ return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+
+// ============ 扫码 ============
+let scanInited=false;
+function toggleScan(){
+  const btn=document.getElementById('cb-scan');
+  const pop=document.getElementById('scan-pop');
+  const show=!pop.classList.contains('show');
+  if(show){
+    if(!scanInited){
+      const url=location.protocol+'//'+location.host+'/m/?room_id='+ROOM_ID;
+      const box=document.getElementById('scan-qr');
+      box.innerHTML='';
+      if(window.QRCode){
+        new QRCode(box, {text:url, width:150, height:150, colorDark:'#12052c', colorLight:'#ffffff'});
+      }else{
+        box.textContent='二维码组件不可用，请直接访问：'+url;
+      }
+      document.getElementById('scan-url').textContent=url;
+      scanInited=true;
+    }
+    pop.classList.add('show');
+    btn.classList.add('on');
+  }else{
+    pop.classList.remove('show');
+    btn.classList.remove('on');
+  }
+}
+</script>
+</body>
+</html>

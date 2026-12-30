@@ -1,0 +1,7 @@
+#!/bin/bash
+
+### 升级前：杀掉旧版本服务进程，防止旧进程占用端口/锁定文件导致升级后无法启动。
+pkill -f "ktv-server-linux-amd64" 2>/dev/null || true
+sleep 1
+pkill -9 -f "ktv-server-linux-amd64" 2>/dev/null || true
+exit 0

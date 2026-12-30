@@ -1,0 +1,16 @@
+{
+  "data-share": {
+    "shares": [
+      {
+        "name": "jiayuektv",
+        "permission": {
+          "rw": ["jiayuektv"]
+        }
+      }
+    ]
+  },
+  "api-scope": [
+    "trim.file.sharedAccess",
+    "trim.file.path"
+  ]
+}

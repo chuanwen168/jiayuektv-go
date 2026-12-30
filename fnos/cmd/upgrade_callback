@@ -1,0 +1,7 @@
+#!/bin/bash
+
+### 升级后：兜底清理旧版本残留进程，确保新版本可正常启动。
+pkill -9 -f "ktv-server-linux-amd64" 2>/dev/null || true
+# 升级时确保应用用户仍在 render/video 组（用户被重建/清理时组会丢，VAAPI 硬编失效）
+usermod -aG render,video jiayuektv 2>/dev/null || true
+exit 0
