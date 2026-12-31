@@ -10,7 +10,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
-/** 家悦K歌服务器 HTTP 封装（同步方法，请在子线程调用）。 */
+/** 悠悠K歌服务器 HTTP 封装（同步方法，请在子线程调用）。 */
 public class Api {
 
     /** 服务器根地址，如 http://192.168.1.100:8086，由设置页写入。 */

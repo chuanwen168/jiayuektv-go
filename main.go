@@ -1552,7 +1552,7 @@ func handlePreload(w http.ResponseWriter, r *http.Request) {
 const tickerWelcomeKey = "ticker_welcome"
 
 // defaultWelcome 默认欢迎语。
-const defaultWelcome = "家悦K歌，唱响每一刻"
+const defaultWelcome = "悠悠K歌，唱响每一刻"
 
 // welcomeText 读取欢迎语；未设置或为空时返回默认值。
 func welcomeText() string {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>家悦K歌 · 播放端</title>
+<title>悠悠K歌 · 播放端</title>
 <script src="/vendor/hls.min.js"></script>
 <script src="/vendor/qrcode.min.js"></script>
 <style>
@@ -185,7 +185,7 @@ body.fs #eq-pop{right:18px}
     <div class="video-wrap">
       <video id="player" playsinline autoplay></video>
       <div id="idle">
-        <div class="logo">家悦K歌</div>
+        <div class="logo">悠悠K歌</div>
         <div class="tip">播放端已就绪</div>
         <div class="sub">请在点歌台 / 手机端点歌，这里会自动开始播放</div>
       </div>
@@ -285,7 +285,7 @@ document.addEventListener('fullscreenchange', ()=>{
 
 const tickerEl=document.getElementById('ticker');
 const tickerInner=document.getElementById('ticker-inner');
-let tickerTimer=null, tickerStep='song', welcomeMsg='家悦K歌，唱响每一刻';
+let tickerTimer=null, tickerStep='song', welcomeMsg='悠悠K歌，唱响每一刻';
 // 拉取后台设置的欢迎语
 fetch('/api/welcome').then(r=>r.json()).then(d=>{ if(d && d.welcome) welcomeMsg=d.welcome; }).catch(()=>{});
 function renderTicker(){

@@ -52,7 +52,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 家悦K歌 · 安卓 TV 播放端
+ * 悠悠K歌 · 安卓 TV 播放端
  *
  * 播放策略（设置页规则）：
  *   - 默认 HLS 模式，固定使用 Media3（服务端已转码，起播快、切歌不卡顿）；
@@ -205,7 +205,7 @@ public class MainActivity extends AppCompatActivity {
     private String nextArtist = "";
     private long nextSongId = -1;
     private long lastPreloadSongId = -1;   // 已预热过的下一曲 id
-    private String welcome = "家悦K歌，唱响每一刻";
+    private String welcome = "悠悠K歌，唱响每一刻";
     private int tickerIdx = 0;
     private int tickerStep = 1;   // 1=歌曲播报段 2=欢迎语段
     private boolean voiceOriginal = true;   // 当前音轨：true=原唱(0) false=伴唱(1)
@@ -911,7 +911,7 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    /** 显示待机大屏（仿网页 TV：家悦K歌 logo + 播放端已就绪），并默认显示右上角点歌二维码。 */
+    /** 显示待机大屏（仿网页 TV：悠悠K歌 logo + 播放端已就绪），并默认显示右上角点歌二维码。 */
     private void showIdle() {
         if (idleView != null && idleView.getVisibility() != View.VISIBLE) {
             applyLogoGradient();
@@ -1231,7 +1231,7 @@ public class MainActivity extends AppCompatActivity {
     private void showExitDialog() {
         new AlertDialog.Builder(this)
                 .setTitle("退出")
-                .setMessage("确定退出家悦K歌吗？")
+                .setMessage("确定退出悠悠K歌吗？")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("退出", (d, w) -> finish())
                 .show();

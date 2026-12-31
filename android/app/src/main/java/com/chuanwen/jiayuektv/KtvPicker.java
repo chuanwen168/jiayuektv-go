@@ -40,7 +40,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 家悦K歌 · 原生点歌面板（车机融合版 v3 界面 + 原生播放）。
+ * 悠悠K歌 · 原生点歌面板（车机融合版 v3 界面 + 原生播放）。
  *
  * 视频层（PlayerView / VLCVideoLayout）始终在播不中断；点歌面板只占右侧
  * （约 52% 宽），底部是一条 dock：左＝点歌/收藏/已点三个彩色实心块，

@@ -37,7 +37,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:letterSpacing="0.17"
-            android:text="家悦K歌"
+            android:text="悠悠K歌"
             android:textColor="#36D9F7"
             android:textSize="46sp"
             android:textStyle="bold" />

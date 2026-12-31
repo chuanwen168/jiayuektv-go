@@ -10,7 +10,7 @@ set SINGER_DIR=%CD%\singer
 set WEB_DIR=%CD%\web
 
 echo ============================================
-echo   JIAYUE KTV starting...
+echo   YOUYOU KTV starting...
 echo   URL: http://127.0.0.1:8080
 echo   MV_DIR: %MV_DIR%
 echo   DATA_DIR: %DATA_DIR%
