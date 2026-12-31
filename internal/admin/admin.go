@@ -1,5 +1,5 @@
 // Package admin 实现「曲库管理」管理员鉴权：
-// 首次使用时设置密码（sha256 哈希存 settings 表），之后每次登录签发内存
+// 首次使用时设置密码（SHA-256 哈希存 settings 表），之后每次登录签发内存
 // session token 并通过 httpOnly cookie 下发，与 Node.js 版逻辑完全一致。
 package admin
 
