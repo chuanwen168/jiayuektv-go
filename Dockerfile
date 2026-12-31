@@ -31,9 +31,10 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} GOARM=${TA
 # ---------- 运行阶段 ----------
 FROM debian:bookworm-slim
 
-# 国内网络无法直连 deb.debian.org（apt update 超时），换成阿里云镜像源。
+# 国内网络无法直连 deb.debian.org（apt update 超时），换成清华镜像源
+# （实测阿里云源在这台机器上只有几十 KB/s，清华源能跑到 8 MB/s）。
 # debian:bookworm 的 apt 源在 deb822 格式的 debian.sources 中，替换域名即可。
-RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources
+RUN sed -i 's|deb.debian.org|mirrors.tuna.tsinghua.edu.cn|g' /etc/apt/sources.list.d/debian.sources
 
 RUN apt-get update && apt-get install -y \
       ffmpeg \
