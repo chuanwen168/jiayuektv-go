@@ -36,9 +36,13 @@ FROM debian:bookworm-slim
 # debian:bookworm 的 apt 源在 deb822 格式的 debian.sources 中，替换域名即可。
 RUN sed -i 's|deb.debian.org|mirrors.tuna.tsinghua.edu.cn|g' /etc/apt/sources.list.d/debian.sources
 
-RUN apt-get update && apt-get install -y \
+# 是否安装 VAAPI 硬件转码驱动栈。x86 主机（Intel/AMD 核显）需要；
+# ARM 电视盒子/开发板没有 VAAPI，va-driver-all 只会带来 ~140MB 的 Mesa/LLVM 驱动，可置 0 精简。
+ARG WITH_VAAPI=1
+RUN apt-get update && apt-get install -y --no-install-recommends \
       ffmpeg \
-      libva2 libva-drm2 va-driver-all vainfo \
+      libva2 libva-drm2 \
+      $([ "$WITH_VAAPI" = "1" ] && echo "va-driver-all vainfo") \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
