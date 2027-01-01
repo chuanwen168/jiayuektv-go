@@ -1119,8 +1119,14 @@ public class KtvPicker {
             for (Song s : allSongs) {
                 String l = s.language == null ? "" : s.language.trim();
                 String g = s.genre == null ? "" : s.genre.trim();
-                if (!l.isEmpty()) langs.merge(l, 1, Integer::sum);
-                if (!g.isEmpty()) genres.merge(g, 1, Integer::sum);
+                if (!l.isEmpty()) {
+                    Integer c = langs.get(l);
+                    langs.put(l, c == null ? 1 : c + 1);
+                }
+                if (!g.isEmpty()) {
+                    Integer c = genres.get(g);
+                    genres.put(g, c == null ? 1 : c + 1);
+                }
             }
             for (String l : langs.keySet()) chips.add(new String[]{"lang", l, l + " " + langs.get(l)});
             for (String g : genres.keySet()) chips.add(new String[]{"genre", g, g + " " + genres.get(g)});

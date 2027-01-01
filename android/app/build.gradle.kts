@@ -8,7 +8,7 @@ android {
 
     defaultConfig {
         applicationId = "com.chuanwen.jiayuektv"
-        minSdk = 23
+        minSdk = 21
         targetSdk = 35
         versionCode = 4
         versionName = "1.0.5" //
@@ -39,12 +39,19 @@ android {
     // 否则 release 回退到 debug 签名，保证 CI 能正常配置并构建 Debug APK。
     val releaseStore = rootProject.file("keystore/release.jks")
     signingConfigs {
+        // 低版本 Android（5.x/6.x）只认 v1 签名，显式开启 v1+v2 保证老电视能安装
+        getByName("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+        }
         if (releaseStore.exists()) {
             create("release") {
                 storeFile = releaseStore
                 storePassword = System.getenv("KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("KEY_ALIAS")
                 keyPassword = System.getenv("KEY_PASSWORD")
+                enableV1Signing = true
+                enableV2Signing = true
             }
         }
     }
