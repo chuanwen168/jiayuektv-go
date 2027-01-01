@@ -10,8 +10,8 @@ android {
         applicationId = "com.chuanwen.jiayuektv"
         minSdk = 21
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.0.6" //
+        versionCode = 6
+        versionName = "1.0.7" //
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -38,9 +38,18 @@ android {
     // 仅在本地存在 release keystore 时才配置 release 签名；
     // 否则 release 回退到 debug 签名，保证 CI 能正常配置并构建 Debug APK。
     val releaseStore = rootProject.file("keystore/release.jks")
+    // 固定调试证书（随仓库提交）：AGP 默认用 ~/.android/debug.keystore，
+    // CI 每次构建随机生成、签名不一致，导致新版本无法覆盖安装旧版本。
+    val debugStore = rootProject.file("keystore/debug.p12")
     signingConfigs {
         // 低版本 Android（5.x/6.x）只认 v1 签名，显式开启 v1+v2 保证老电视能安装
         getByName("debug") {
+            if (debugStore.exists()) {
+                storeFile = debugStore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
             enableV1Signing = true
             enableV2Signing = true
         }
