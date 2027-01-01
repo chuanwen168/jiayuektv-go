@@ -74,7 +74,7 @@ public class MainActivity extends AppCompatActivity {
     private static final String KEY_RANDOM_IDLE_MIN = "random_idle_min"; // 随机空闲自动停止（分钟，0=关闭，默认30）
     private static final int RANDOM_IDLE_DEFAULT_MIN = 30;
     private static final String KEY_CFG_VER = "cfg_ver";       // 设置结构版本（升级迁移用）
-    private static final int CFG_VER_CURRENT = 3;              // v3：新增撑满屏幕开关
+    private static final int CFG_VER_CURRENT = 4;              // v4：统一 HLS + Media3(ExoPlayer)，废弃 VLC 直连
     private static final String TAG = "JYKTV";             // 诊断日志 tag（临时定位用）
     private static final long POLL_INTERVAL = 2000;   // 状态轮询
     private static final long HIDE_DELAY = 5000;      // 控制层自动隐藏
@@ -96,7 +96,6 @@ public class MainActivity extends AppCompatActivity {
     private float[] lastEqGains;   // 最近一次控制端下发的均衡器增益（切歌/切内核后重应用）
 
     private androidx.media3.ui.PlayerView playerView;
-    private org.videolan.libvlc.util.VLCVideoLayout vlcView;
     private FrameLayout tickerHost;
     private TickerView ticker;
     private ImageView qrView;
@@ -255,7 +254,6 @@ public class MainActivity extends AppCompatActivity {
         enterImmersive();
 
         playerView = findViewById(R.id.playerView);
-        vlcView = findViewById(R.id.vlcView);
         tickerHost = findViewById(R.id.tickerHost);
         qrView = findViewById(R.id.qrView);
         effectToast = findViewById(R.id.effectToast);
@@ -275,7 +273,7 @@ public class MainActivity extends AppCompatActivity {
 
         // 原生点歌面板（v3 融合界面：左 点歌/收藏/已点 + 右 暂停/原唱/重唱/切歌/调 + 顶栏下一曲/音轨/在线）
         picker = new KtvPicker(this);
-        picker.attach((FrameLayout) findViewById(R.id.root), playerView, vlcView, touchLayer, controlBar, effectToast, qrView);
+        picker.attach((FrameLayout) findViewById(R.id.root), playerView, touchLayer, controlBar, effectToast, qrView);
 
         // 滚动字幕
         ticker = new TickerView(this);
@@ -284,13 +282,12 @@ public class MainActivity extends AppCompatActivity {
                 Gravity.TOP | Gravity.START));
         ticker.setOnFinishedListener(this::onTickerFinished);
 
-        // 升级迁移：v2 起默认 HLS 模式 + 直连默认 VLC（老版本默认 direct/media3 会被纠正）
+        // 升级迁移：v4 起播放统一走 HLS + Media3(ExoPlayer)，废弃 VLC 直连
         migrateSettings();
 
-        // 先建好默认内核并挂到显示容器
+        // 先建好默认内核并挂到显示容器（固定 Media3/ExoPlayer）
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
-        ensureCore("hls".equals(sp.getString(KEY_PLAY_MODE, "hls"))
-                ? "media3" : sp.getString(KEY_CORE, "vlc"));
+        ensureCore("media3");
         core.setVolume(volume);
         setupControls();
 
@@ -306,38 +303,32 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    /** v2 设置迁移：老安装（默认 direct/media3）改为默认 HLS + 直连默认 VLC。 */
+    /** v4 设置迁移：统一改成 HLS + Media3(ExoPlayer)，兼容老安装里保存的 direct/vlc。 */
     private void migrateSettings() {
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         int ver = sp.getInt(KEY_CFG_VER, 0);
         if (ver >= CFG_VER_CURRENT) return;
         sp.edit()
                 .putString(KEY_PLAY_MODE, "hls")
-                .putString(KEY_CORE, "vlc")
+                .putString(KEY_CORE, "media3")
                 .putInt(KEY_CFG_VER, CFG_VER_CURRENT)
                 .apply();
     }
 
     // ---------- 播放内核 ----------
 
+    /** 播放模式固定 HLS（Media3/ExoPlayer 播放服务端分轨 HLS；老电视上 VLC 直连有声音没画面）。 */
     private String playMode() {
-        return getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_PLAY_MODE, "hls");
+        return "hls";
     }
 
-    /** 直连内核（默认 vlc）。HLS 模式固定 media3，不读此值。 */
+    /** 直连内核：统一回退 Media3(ExoPlayer)，不再使用 VLC。 */
     private String directCore() {
-        return getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_CORE, "vlc");
+        return "media3";
     }
 
     private PlayerCore createCore(String kind) {
-        if ("vlc".equals(kind)) {
-            try {
-                return new VLCCore(this);
-            } catch (Throwable t) {
-                // VLC 库加载失败（so 缺失/JNI 不支持等）→ 回退 Media3，避免闪退
-                return new Media3Core(this);
-            }
-        }
+        // 统一使用 Media3(ExoPlayer)，与 onelist 悠悠TV 同款内核
         return new Media3Core(this);
     }
 
@@ -356,17 +347,9 @@ public class MainActivity extends AppCompatActivity {
         core = createCore(kind);
         core.setVolume(volume);
         core.setListener(coreListener);
-        if ("vlc".equals(kind)) {
-            vlcView.setVisibility(View.VISIBLE);
-            playerView.setVisibility(View.GONE);
-            core.attach(vlcView);
-            applyFillScreen(); // 按设置应用画面缩放（VLC 直连：TextureView 等比放大裁剪）
-        } else {
-            playerView.setVisibility(View.VISIBLE);
-            vlcView.setVisibility(View.GONE);
-            core.attach(playerView);
-            applyFillScreen(); // 按设置应用画面缩放（HLS/Media3 内核）
-        }
+        playerView.setVisibility(View.VISIBLE);
+        core.attach(playerView);
+        applyFillScreen(); // 按设置应用画面缩放（HLS/Media3 内核）
     }
 
     /** 播放画面撑满屏幕缩放开关：Media3(HLS) 用 ZOOM 裁剪；VLC(直连) 用原生 SURFACE_FILL 等比放大裁剪。 */
@@ -374,13 +357,9 @@ public class MainActivity extends AppCompatActivity {
         try {
             boolean fill = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_FILL_SCREEN, false);
             if (core == null) return;
-            if (!"vlc".equals(coreKind)) {
-                playerView.setResizeMode(fill
-                        ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                        : AspectRatioFrameLayout.RESIZE_MODE_FIT);
-            } else {
-                core.setFillScreen(fill);
-            }
+            playerView.setResizeMode(fill
+                    ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    : AspectRatioFrameLayout.RESIZE_MODE_FIT);
         } catch (Exception ignored) {
         }
     }
@@ -1492,20 +1471,7 @@ public class MainActivity extends AppCompatActivity {
         else if ("accompaniment".equals(vdef)) rbAcc.setChecked(true);
         else rbLast.setChecked(true);
 
-        // 播放模式：HLS（默认）/ 直连
-        TextView tMode = new TextView(this);
-        tMode.setText("播放模式");
-        tMode.setTextColor(Color.WHITE);
-        tMode.setPadding(0, dp(10), 0, 0);
-        root.addView(tMode);
-        RadioGroup rgMode = new RadioGroup(this);
-        rgMode.setOrientation(RadioGroup.HORIZONTAL);
-        RadioButton rbHls = newOption(rgMode, "HLS");
-        RadioButton rbDirect = newOption(rgMode, "直连");
-        root.addView(rgMode);
-        String pm = sp.getString(KEY_PLAY_MODE, "hls");
-        if ("hls".equals(pm)) rbHls.setChecked(true);
-        else rbDirect.setChecked(true);
+        // 播放模式：固定 HLS + Media3(ExoPlayer)，不再提供「直连/VLC」选项
 
         // 单选状态样式：选中=亮青底；未选但聚焦=白色高亮框；选中且聚焦=青底+白框（遥控光标始终可见）；
         // 普通未选=透明+浅紫灰字
@@ -1522,9 +1488,7 @@ public class MainActivity extends AppCompatActivity {
             }
         };
         rg.setOnCheckedChangeListener(paint);
-        rgMode.setOnCheckedChangeListener(paint);
         paint.onCheckedChanged(rg, rg.getCheckedRadioButtonId());
-        paint.onCheckedChanged(rgMode, rgMode.getCheckedRadioButtonId());
 
         // 随机空闲自动停止（0=关闭，默认30分钟）
         TextView tIdle = new TextView(this);
@@ -1555,16 +1519,16 @@ public class MainActivity extends AppCompatActivity {
             RadioButton r = (RadioButton) v;
             paint.onCheckedChanged((android.widget.RadioGroup) r.getParent(), r.getId());
         };
-        for (android.widget.RadioGroup g : new android.widget.RadioGroup[]{rg, rgMode, rgIdle}) {
+        for (android.widget.RadioGroup g : new android.widget.RadioGroup[]{rg, rgIdle}) {
             for (int i = 0; i < g.getChildCount(); i++) {
                 g.getChildAt(i).setFocusable(true);
                 g.getChildAt(i).setOnFocusChangeListener(focusPaint);
             }
         }
 
-        // 直连回退提示
+        // 说明：播放统一走 ExoPlayer（Media3），双音轨由服务端 HLS 分轨 + 播放器内切换
         TextView tNote = new TextView(this);
-        tNote.setText("直连播放失败或不受支持时会自动切换 HLS");
+        tNote.setText("播放器：ExoPlayer（Media3），双音轨无缝切换");
         tNote.setPadding(0, dp(8), 0, 0);
         tNote.setTextSize(12);
         tNote.setTextColor(0xFF8A8AA3);
@@ -1610,15 +1574,13 @@ public class MainActivity extends AppCompatActivity {
                     int rid = rg.getCheckedRadioButtonId();
                     String vd = rid == rbAcc.getId() ? "accompaniment"
                             : rid == rbOrig.getId() ? "original" : "last";
-                    String newMode = rgMode.getCheckedRadioButtonId() == rbHls.getId() ? "hls" : "direct";
-                    String oldMode = sp.getString(KEY_PLAY_MODE, "hls");
                     int idleVal = idleOptions[0];
                     for (int i = 0; i < idleRbs.length; i++) {
                         if (idleRbs[i].isChecked()) idleVal = idleOptions[i];
                     }
                     sp.edit()
                             .putString(KEY_VOICE_DEFAULT, vd)
-                            .putString(KEY_PLAY_MODE, newMode)
+                            .putString(KEY_PLAY_MODE, "hls")
                             .putBoolean(KEY_FILL_SCREEN, swFill.isChecked())
                             .putInt(KEY_RANDOM_IDLE_MIN, idleVal)
                             .putInt(KEY_CFG_VER, CFG_VER_CURRENT)
@@ -1632,14 +1594,6 @@ public class MainActivity extends AppCompatActivity {
                         if (picker != null) picker.setServerReady(true);
                         restartPlayback();
                         Toast.makeText(this, "已保存，连接 " + url, Toast.LENGTH_SHORT).show();
-                    } else if (!newMode.equals(oldMode) && playingSongId > 0) {
-                        // 播放模式已切换：立即按新模式重播当前歌（切内核），
-                        // 避免"设置已切但当前歌还在旧内核播放"的控制错位
-                        userPaused = false;
-                        hlsFallback = false;
-                        playerErrorCount = 0;
-                        btnPlay.setText("暂停");
-                        playSong(playingSongId);
                     }
                 })
                 .setCancelable(true)
@@ -1720,8 +1674,6 @@ public class MainActivity extends AppCompatActivity {
         int idAccV = View.generateViewId(); rbAcc.setId(idAccV);
         int idOrigV = View.generateViewId(); rbOrig.setId(idOrigV);
         int idLastV = View.generateViewId(); rbLast.setId(idLastV);
-        int idHlsV = View.generateViewId(); rbHls.setId(idHlsV);
-        int idDirectV = View.generateViewId(); rbDirect.setId(idDirectV);
         int[] idleIds = new int[4];
         for (int i = 0; i < 4; i++) { idleIds[i] = View.generateViewId(); idleRbs[i].setId(idleIds[i]); }
         Button bCancelV = dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE);
@@ -1734,11 +1686,9 @@ public class MainActivity extends AppCompatActivity {
         etPort.setNextFocusDownId(idFillV);
         btnScan.setNextFocusDownId(idFillV);
         rowFill.setNextFocusDownId(idAccV);
-        rbAcc.setNextFocusDownId(idHlsV);
-        rbOrig.setNextFocusDownId(idDirectV);
-        rbLast.setNextFocusDownId(idDirectV);
-        rbHls.setNextFocusDownId(idleIds[0]);
-        rbDirect.setNextFocusDownId(idleIds[1]);
+        rbAcc.setNextFocusDownId(idleIds[0]);
+        rbOrig.setNextFocusDownId(idleIds[0]);
+        rbLast.setNextFocusDownId(idleIds[0]);
         for (int i = 0; i < 4; i++) idleRbs[i].setNextFocusDownId(idCancelV);
         // 弹窗底部按钮按"下"直接循环回顶部地址框（取消→保存是同行右移，会让用户误以为“下=右”）
         bCancelV.setNextFocusDownId(idAddr);
@@ -1752,9 +1702,7 @@ public class MainActivity extends AppCompatActivity {
         rbAcc.setNextFocusUpId(idFillV);
         rbOrig.setNextFocusUpId(idFillV);
         rbLast.setNextFocusUpId(idFillV);
-        rbHls.setNextFocusUpId(idAccV);
-        rbDirect.setNextFocusUpId(idLastV);
-        for (int i = 0; i < 4; i++) idleRbs[i].setNextFocusUpId(i == 0 ? idHlsV : idDirectV);
+        for (int i = 0; i < 4; i++) idleRbs[i].setNextFocusUpId(idAccV);
         bCancelV.setNextFocusUpId(idleIds[3]);
         bSaveV.setNextFocusUpId(idleIds[3]);
 
@@ -1765,8 +1713,6 @@ public class MainActivity extends AppCompatActivity {
         rbOrig.setNextFocusLeftId(idAccV);
         rbOrig.setNextFocusRightId(idLastV);
         rbLast.setNextFocusLeftId(idOrigV);
-        rbHls.setNextFocusRightId(idDirectV);
-        rbDirect.setNextFocusLeftId(idHlsV);
         for (int i = 0; i < 4; i++) {
             if (i < 3) idleRbs[i].setNextFocusRightId(idleIds[i + 1]);
             if (i > 0) idleRbs[i].setNextFocusLeftId(idleIds[i - 1]);
@@ -1803,7 +1749,7 @@ public class MainActivity extends AppCompatActivity {
             t.requestFocus();
             return true;
         };
-        for (android.widget.RadioGroup g : new android.widget.RadioGroup[]{rg, rgMode, rgIdle}) {
+        for (android.widget.RadioGroup g : new android.widget.RadioGroup[]{rg, rgIdle}) {
             for (int i = 0; i < g.getChildCount(); i++) g.getChildAt(i).setOnKeyListener(dirNav);
         }
         rowFill.setOnKeyListener(dirNav);

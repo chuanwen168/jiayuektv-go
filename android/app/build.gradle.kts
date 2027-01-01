@@ -10,8 +10,8 @@ android {
         applicationId = "com.chuanwen.jiayuektv"
         minSdk = 21
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.0.8" //
+        versionCode = 8
+        versionName = "1.0.9" //
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -93,7 +93,6 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
     implementation("androidx.media3:media3-ui:1.4.1")
     // VLC 直连内核（全格式直解，AV1/H265/MKV 硬解失败自动软解；可选内核，设置页切换）
-    implementation("org.videolan.android:libvlc-all:3.7.0")
     // 二维码生成（扫码点歌）
     implementation("com.google.zxing:core:3.5.3")
     // WebSocket 控制通道（接收手机/平板端 control 消息）

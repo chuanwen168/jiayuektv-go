@@ -6,7 +6,7 @@
     android:layout_height="match_parent"
     android:background="#000000">
 
-    <!-- 播放画面（全屏）：Media3 内核容器 -->
+    <!-- 播放画面（全屏）：Media3(ExoPlayer) 内核容器 -->
     <androidx.media3.ui.PlayerView
         android:id="@+id/playerView"
         android:layout_width="match_parent"
@@ -15,12 +15,6 @@
         app:resize_mode="fit"
         app:show_buffering="always" />
 
-    <!-- 播放画面（全屏）：VLC 内核容器（设置切到 VLC 时显示，默认隐藏） -->
-    <org.videolan.libvlc.util.VLCVideoLayout
-        android:id="@+id/vlcView"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:visibility="gone" />
 
     <!-- 待机界面（未点歌/切完最后一首，仿网页 TV 大屏） -->
     <LinearLayout

@@ -193,7 +193,7 @@ public class KtvPicker {
     // 构建界面
     // =====================================================================
 
-    void attach(FrameLayout root, View playerView, View vlcView, View touchLayer,
+    void attach(FrameLayout root, View playerView, View touchLayer,
                 View controlBar, View effectToast, View qrView) {
         this.root = root;
         this.controlBar = controlBar;
