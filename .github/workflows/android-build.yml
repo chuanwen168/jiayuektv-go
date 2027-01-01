@@ -36,6 +36,14 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-
 
+      # 固定调试签名：debug.keystore 默认每次构建随机生成，缓存后各次构建签名一致，
+      # 后续版本才能直接覆盖安装（否则需先卸载旧版）。
+      - name: 缓存调试签名证书
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: android-debug-keystore-v1
+
       # gradle.properties 里写死了本机 Windows 的 JDK 路径 D:/Program Files/.../jbr，
       # 在 Linux runner 上不存在，用命令行 -Dorg.gradle.java.home 覆盖为 setup-java 的 JAVA_HOME。
       - name: 构建 Debug APK（armv7 / arm64）

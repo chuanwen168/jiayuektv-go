@@ -1401,11 +1401,14 @@ public class MainActivity extends AppCompatActivity {
                     return;
                 }
                 String[] arr = results.toArray(new String[0]);
-                new AlertDialog.Builder(this)
+                AlertDialog listDlg = new AlertDialog.Builder(this, R.style.Theme_Jiayuektv_Dialog)
                         .setTitle("发现服务端")
                         .setItems(arr, (d, w) -> et.setText(arr[w].replace("http://", "")))
                         .setNegativeButton("取消", null)
-                        .show();
+                        .create();
+                // 遥控：弹窗出现后把焦点放到结果列表，上下选、OK 确认
+                listDlg.setOnShowListener(d -> listDlg.getListView().requestFocus());
+                listDlg.show();
             });
         });
 
@@ -1422,8 +1425,9 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout.LayoutParams lpFill = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         tFill.setLayoutParams(lpFill);
         SwitchCompat swFill = new SwitchCompat(this);
-        swFill.setClickable(true);
-        swFill.setFocusable(true);
+        // 开关只负责显示状态：整行是唯一焦点目标（避免同一项出现两个焦点停靠点，遥控要按两次才能过去）
+        swFill.setClickable(false);
+        swFill.setFocusable(false);
         // 开关配色：选中亮青轨道/白拇指，未选浅紫灰轨道/浅白拇指（深蓝紫背景上清晰可见）
         int[][] swStates = new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}};
         swFill.setTrackTintList(new android.content.res.ColorStateList(swStates,
@@ -1445,24 +1449,9 @@ public class MainActivity extends AppCompatActivity {
         root.addView(t3);
         RadioGroup rg = new RadioGroup(this);
         rg.setOrientation(RadioGroup.HORIZONTAL);
-        RadioButton rbAcc = new RadioButton(this);
-        rbAcc.setText("伴唱");
-        rbAcc.setTextColor(Color.WHITE);
-        rbAcc.setButtonDrawable(R.drawable.radio_btn);
-        RadioButton rbOrig = new RadioButton(this);
-        rbOrig.setText("原唱");
-        rbOrig.setTextColor(Color.WHITE);
-        rbOrig.setButtonDrawable(R.drawable.radio_btn);
-        RadioButton rbLast = new RadioButton(this);
-        rbLast.setText("上次");
-        rbLast.setTextColor(Color.WHITE);
-        rbLast.setButtonDrawable(R.drawable.radio_btn);
-        rbAcc.setPadding(dp(8), 0, dp(8), 0);
-        rbOrig.setPadding(dp(8), 0, dp(8), 0);
-        rbLast.setPadding(dp(8), 0, 0, 0);
-        rg.addView(rbAcc);
-        rg.addView(rbOrig);
-        rg.addView(rbLast);
+        RadioButton rbAcc = newOption(rg, "伴唱");
+        RadioButton rbOrig = newOption(rg, "原唱");
+        RadioButton rbLast = newOption(rg, "上次");
         root.addView(rg);
         String vdef = sp.getString(KEY_VOICE_DEFAULT, "last");
         if ("original".equals(vdef)) rbOrig.setChecked(true);
@@ -1477,30 +1466,25 @@ public class MainActivity extends AppCompatActivity {
         root.addView(tMode);
         RadioGroup rgMode = new RadioGroup(this);
         rgMode.setOrientation(RadioGroup.HORIZONTAL);
-        RadioButton rbHls = new RadioButton(this);
-        rbHls.setText("HLS");
-        rbHls.setTextColor(Color.WHITE);
-        rbHls.setButtonDrawable(R.drawable.radio_btn);
-        RadioButton rbDirect = new RadioButton(this);
-        rbDirect.setText("直连");
-        rbDirect.setTextColor(Color.WHITE);
-        rbDirect.setButtonDrawable(R.drawable.radio_btn);
-        rbHls.setPadding(dp(8), 0, dp(8), 0);
-        rgMode.addView(rbHls);
-        rgMode.addView(rbDirect);
+        RadioButton rbHls = newOption(rgMode, "HLS");
+        RadioButton rbDirect = newOption(rgMode, "直连");
         root.addView(rgMode);
         String pm = sp.getString(KEY_PLAY_MODE, "hls");
         if ("hls".equals(pm)) rbHls.setChecked(true);
         else rbDirect.setChecked(true);
 
-        // 单选状态样式：选中=亮青底+白字；焦点未选=白色高亮框+白字（遥控光标）；普通未选=透明+浅紫灰字
+        // 单选状态样式：选中=亮青底；未选但聚焦=白色高亮框；选中且聚焦=青底+白框（遥控光标始终可见）；
+        // 普通未选=透明+浅紫灰字
         android.widget.RadioGroup.OnCheckedChangeListener paint = (g, id) -> {
             for (int i = 0; i < g.getChildCount(); i++) {
                 RadioButton r = (RadioButton) g.getChildAt(i);
-                r.setBackgroundResource(r.isChecked() ? R.drawable.bg_checked_option
-                        : (r.hasFocus() ? R.drawable.bg_option_focused : 0));
-                r.setTextColor(r.isChecked() ? 0xFFFFFFFF
-                        : (r.hasFocus() ? 0xFFFFFFFF : 0xFFB9BEDD));
+                if (r.isChecked()) {
+                    r.setBackgroundResource(r.hasFocus()
+                            ? R.drawable.bg_option_checked_focused : R.drawable.bg_checked_option);
+                } else {
+                    r.setBackgroundResource(r.hasFocus() ? R.drawable.bg_option_focused : 0);
+                }
+                r.setTextColor((r.isChecked() || r.hasFocus()) ? 0xFFFFFFFF : 0xFFB9BEDD);
             }
         };
         rg.setOnCheckedChangeListener(paint);
@@ -1520,13 +1504,7 @@ public class MainActivity extends AppCompatActivity {
         final String[] idleLabels = {"关闭", "15分钟", "30分钟", "60分钟"};
         final RadioButton[] idleRbs = new RadioButton[idleOptions.length];
         for (int i = 0; i < idleOptions.length; i++) {
-            RadioButton rb = new RadioButton(this);
-            rb.setText(idleLabels[i]);
-            rb.setTextColor(Color.WHITE);
-            rb.setButtonDrawable(R.drawable.radio_btn);
-            rb.setPadding(dp(8), 0, dp(8), 0);
-            rgIdle.addView(rb);
-            idleRbs[i] = rb;
+            idleRbs[i] = newOption(rgIdle, idleLabels[i]);
         }
         root.addView(rgIdle);
         int curIdle = sp.getInt(KEY_RANDOM_IDLE_MIN, RANDOM_IDLE_DEFAULT_MIN);
@@ -1624,27 +1602,41 @@ public class MainActivity extends AppCompatActivity {
         // 必须等 onShow 回调（此时 view 已 attach）再请求焦点
         dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
         dialog.setOnShowListener(d -> et.requestFocus());
-        // 输入框：方向键上下强制跳焦点（TV 遥控不乱跳），左右保留光标编辑
+        // 输入框：上下强制跳焦点（TV 遥控不乱跳）；左右优先移动光标，光标到边界后再跳出输入框
+        // （端口框光标在末尾时按右可直接跳到「扫描服务端」，否则扫描按钮遥控永远够不着）
         android.view.View.OnKeyListener editNav = (v, keyCode, event) -> {
             if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+                android.widget.EditText ed = (android.widget.EditText) v;
                 if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN) {
                     android.view.View f = v.focusSearch(android.view.View.FOCUS_DOWN);
-                    if (f != null) f.requestFocus();
+                    if (f != null && f != v) f.requestFocus();
                     return true;
                 }
                 if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP) {
                     android.view.View f = v.focusSearch(android.view.View.FOCUS_UP);
-                    if (f != null) f.requestFocus();
+                    if (f != null && f != v) f.requestFocus();
                     return true;
                 }
                 if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) {
-                    int p = ((android.widget.EditText) v).getSelectionStart();
-                    ((android.widget.EditText) v).setSelection(Math.min(p + 1, ((android.widget.EditText) v).length()));
+                    int p = ed.getSelectionStart();
+                    if (p < 0) p = ed.length();
+                    if (p < ed.length()) {
+                        ed.setSelection(Math.min(p + 1, ed.length()));
+                        return true;
+                    }
+                    android.view.View f = v.focusSearch(android.view.View.FOCUS_RIGHT);
+                    if (f != null && f != v && f.isFocusable()) f.requestFocus();
                     return true;
                 }
                 if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT) {
-                    int p = ((android.widget.EditText) v).getSelectionStart();
-                    ((android.widget.EditText) v).setSelection(Math.max(p - 1, 0));
+                    int p = ed.getSelectionStart();
+                    if (p < 0) p = 0;
+                    if (p > 0) {
+                        ed.setSelection(Math.max(p - 1, 0));
+                        return true;
+                    }
+                    android.view.View f = v.focusSearch(android.view.View.FOCUS_LEFT);
+                    if (f != null && f != v && f.isFocusable()) f.requestFocus();
                     return true;
                 }
             }
@@ -1661,8 +1653,10 @@ public class MainActivity extends AppCompatActivity {
         try {
             Button bPos = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
             Button bNeg = dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE);
-            bPos.setBackgroundResource(R.drawable.bg_btn_primary);
-            bNeg.setBackgroundResource(R.drawable.bg_btn_secondary);
+            bPos.setBackgroundResource(R.drawable.sel_dialog_btn_primary);
+            bNeg.setBackgroundResource(R.drawable.sel_dialog_btn_secondary);
+            bPos.setFocusable(true);
+            bNeg.setFocusable(true);
             bPos.setTextColor(0xFF002C3D);
             bNeg.setTextColor(Color.WHITE);
             bPos.setAllCaps(false);
@@ -1675,7 +1669,6 @@ public class MainActivity extends AppCompatActivity {
         int idPortV = View.generateViewId(); etPort.setId(idPortV);
         int idScanV = View.generateViewId(); btnScan.setId(idScanV);
         int idFillV = View.generateViewId(); rowFill.setId(idFillV);
-        int idFillSw = View.generateViewId(); swFill.setId(idFillSw);
         int idAccV = View.generateViewId(); rbAcc.setId(idAccV);
         int idOrigV = View.generateViewId(); rbOrig.setId(idOrigV);
         int idLastV = View.generateViewId(); rbLast.setId(idLastV);
@@ -1693,7 +1686,6 @@ public class MainActivity extends AppCompatActivity {
         etPort.setNextFocusDownId(idFillV);
         btnScan.setNextFocusDownId(idFillV);
         rowFill.setNextFocusDownId(idAccV);
-        swFill.setNextFocusDownId(idAccV);
         rbAcc.setNextFocusDownId(idHlsV);
         rbOrig.setNextFocusDownId(idDirectV);
         rbLast.setNextFocusDownId(idDirectV);
@@ -1704,12 +1696,11 @@ public class MainActivity extends AppCompatActivity {
         bCancelV.setNextFocusDownId(idAddr);
         bSaveV.setNextFocusDownId(idAddr);
 
-        // 上：反向主链
-        et.setNextFocusUpId(idSaveV);
+        // 上：反向主链；地址框已在顶部，按上保持不动（不再莫名跳到保存）
+        et.setNextFocusUpId(idAddr);
         etPort.setNextFocusUpId(idAddr);
         btnScan.setNextFocusUpId(idAddr);
         rowFill.setNextFocusUpId(idPortV);
-        swFill.setNextFocusUpId(idPortV);
         rbAcc.setNextFocusUpId(idFillV);
         rbOrig.setNextFocusUpId(idFillV);
         rbLast.setNextFocusUpId(idFillV);
@@ -1717,7 +1708,7 @@ public class MainActivity extends AppCompatActivity {
         rbDirect.setNextFocusUpId(idLastV);
         for (int i = 0; i < 4; i++) idleRbs[i].setNextFocusUpId(i == 0 ? idHlsV : idDirectV);
         bCancelV.setNextFocusUpId(idleIds[3]);
-        bSaveV.setNextFocusUpId(idAddr);
+        bSaveV.setNextFocusUpId(idleIds[3]);
 
         // 左/右：行内横向（组内相邻）
         etPort.setNextFocusRightId(idScanV);
@@ -1768,7 +1759,6 @@ public class MainActivity extends AppCompatActivity {
             for (int i = 0; i < g.getChildCount(); i++) g.getChildAt(i).setOnKeyListener(dirNav);
         }
         rowFill.setOnKeyListener(dirNav);
-        swFill.setOnKeyListener(dirNav);
         btnScan.setOnKeyListener(dirNav);
         bCancelV.setOnKeyListener(dirNav);
         bSaveV.setOnKeyListener(dirNav);
@@ -1844,6 +1834,20 @@ public class MainActivity extends AppCompatActivity {
         }
         if (picker != null) picker.onServerChanged();
         start();
+    }
+
+    /** 设置页单选项：统一配色、内边距与间距（遥控焦点的 3dp 描边不会被裁切、相邻项不粘连）。 */
+    private RadioButton newOption(RadioGroup g, String label) {
+        RadioButton rb = new RadioButton(this);
+        rb.setText(label);
+        rb.setTextColor(Color.WHITE);
+        rb.setButtonDrawable(R.drawable.radio_btn);
+        rb.setPadding(dp(8), dp(4), dp(8), dp(4));
+        RadioGroup.LayoutParams lp = new RadioGroup.LayoutParams(
+                RadioGroup.LayoutParams.WRAP_CONTENT, RadioGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, dp(4), 0);
+        g.addView(rb, lp);
+        return rb;
     }
 
     private int dp(int v) {

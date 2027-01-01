@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 设置对话框次按钮（取消）：遥控聚焦时加青色描边并提亮，和未聚焦明显区分 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <gradient android:angle="0" android:startColor="#FF6B729C" android:endColor="#FF4C537C" />
+            <stroke android:width="3dp" android:color="#FF36D9F7" />
+            <corners android:radius="12dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:angle="0" android:startColor="#FF4E5478" android:endColor="#FF363B58" />
+            <corners android:radius="12dp" />
+        </shape>
+    </item>
+</selector>
