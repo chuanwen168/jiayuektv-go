@@ -1370,9 +1370,43 @@ public class MainActivity extends AppCompatActivity {
         etPort.setHint("端口");
         etPort.setHintTextColor(0xFF8A8AA3);
         etPort.setTextColor(Color.WHITE);
-        etPort.setText("8086");
+        // 端口框初值 = 当前已保存地址里的端口，没有则默认 8086（不再每次打开都写死 8086）
+        String curAddr = cur.replace("http://", "").replace("https://", "");
+        String curPort = portOf(curAddr);
+        etPort.setText(curPort.isEmpty() ? "8086" : curPort);
         etPort.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         etPort.setLayoutParams(new LinearLayout.LayoutParams(dp(90), LinearLayout.LayoutParams.WRAP_CONTENT));
+        // 地址框与端口框联动：改端口框会同步改写地址框端口，改地址框端口也会同步回端口框，
+        // 避免"改了端口保存后仍然是旧端口"。syncing 防止两个监听互相触发递归。
+        final boolean[] portSyncing = {false};
+        etPort.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(android.text.Editable s) {
+                if (portSyncing[0]) return;
+                String p = s.toString().trim();
+                if (p.isEmpty()) return;
+                String addr = et.getText().toString().trim();
+                if (addr.isEmpty()) return;
+                String h = hostOf(addr.replace("http://", ""));
+                portSyncing[0] = true;
+                et.setText(h + ":" + p);
+                et.setSelection(et.length());
+                portSyncing[0] = false;
+            }
+        });
+        et.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(android.text.Editable s) {
+                if (portSyncing[0]) return;
+                String p = portOf(s.toString().replace("http://", ""));
+                if (p.isEmpty() || p.equals(etPort.getText().toString().trim())) return;
+                portSyncing[0] = true;
+                etPort.setText(p);
+                portSyncing[0] = false;
+            }
+        });
         Button btnScan = new Button(this);
         btnScan.setText("扫描服务端");
         btnScan.setAllCaps(false);
@@ -1558,7 +1592,21 @@ public class MainActivity extends AppCompatActivity {
                 .setView(sv)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("保存", (d, w) -> {
-                    String v = et.getText().toString().trim().replace("http://", "");
+                    String v = et.getText().toString().trim().replace("http://", "").replace("https://", "");
+                    while (v.endsWith("/")) v = v.substring(0, v.length() - 1);
+                    // 端口框是「生效端口」：地址框里没写端口时用端口框补全；写了端口时以地址框为准并回写端口框
+                    String pInAddr = portOf(v);
+                    if (!v.isEmpty() && pInAddr.isEmpty()) {
+                        int usePort = 8086;
+                        try {
+                            int p = Integer.parseInt(etPort.getText().toString().trim());
+                            if (p > 0 && p < 65536) usePort = p;
+                        } catch (Exception ignored) {
+                        }
+                        v = hostOf(v) + ":" + usePort;
+                    } else if (!pInAddr.isEmpty()) {
+                        if (!pInAddr.equals(etPort.getText().toString().trim())) etPort.setText(pInAddr);
+                    }
                     int rid = rg.getCheckedRadioButtonId();
                     String vd = rid == rbAcc.getId() ? "accompaniment"
                             : rid == rbOrig.getId() ? "original" : "last";
@@ -1848,6 +1896,25 @@ public class MainActivity extends AppCompatActivity {
         lp.setMargins(0, 0, dp(4), 0);
         g.addView(rb, lp);
         return rb;
+    }
+
+    /** 从 host:port（或纯 host）中取 host 部分。 */
+    private static String hostOf(String addr) {
+        String a = addr.trim();
+        int i = a.lastIndexOf(':');
+        return i > 0 ? a.substring(0, i) : a;
+    }
+
+    /** 从 host:port 中取端口；没有端口或端口不是纯数字时返回空串。 */
+    private static String portOf(String addr) {
+        String a = addr.trim();
+        int i = a.lastIndexOf(':');
+        if (i <= 0 || i >= a.length() - 1) return "";
+        String p = a.substring(i + 1);
+        for (int k = 0; k < p.length(); k++) {
+            if (!Character.isDigit(p.charAt(k))) return "";
+        }
+        return p;
     }
 
     private int dp(int v) {
