@@ -326,7 +326,7 @@ input[type=range].eq-slider::-moz-range-thumb{width:20px;height:20px;border-radi
   <!-- 底部控制栏（两端对齐） -->
   <div class="controlbar">
     <div class="cbtn" onclick="sendCtrl('play_pause')"><span class="ci" id="cb-play">⏸</span>暂停</div>
-    <div class="cbtn" id="cb-voice" onclick="sendCtrl('voice')"><span class="ci">🎤</span>原/伴唱</div>
+    <div class="cbtn" id="cb-voice" onclick="toggleVoiceRemote()"><span class="ci">🎤</span>原/伴唱</div>
     <div class="cbtn" onclick="sendCtrl('repeat')"><span class="ci">🔄</span>重唱</div>
     <div class="cbtn" onclick="sendCtrl('next')"><span class="ci">⏭</span>切歌</div>
     <div class="cbtn" onclick="sendCtrl('volume_down')"><span class="ci">🔉</span>音量-</div>
@@ -549,11 +549,22 @@ function sendCtrl(action, payload){
     ws.send(JSON.stringify(Object.assign({type:'control', action}, payload||{})));
   }
 }
+// 最近一次播放端上报的音轨状态（'original' 原唱 / 'accompaniment' 伴唱）
+let remoteVoice='original';
+// 切音轨统一走服务端 /api/voice/switch（带目标音轨 to），由服务端广播给各播放端；
+// 不再用无 to 的 control{action:'voice'}，避免播放端把它当"翻转"互相触发回环。
+function toggleVoiceRemote(){
+  const to = remoteVoice==='accompaniment' ? 'original' : 'accompaniment';
+  const playing = (queueData||[]).find(q=>q.status==='playing');
+  fetch('/api/voice/switch',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({song_id:playing?playing.song_id:0,mode:'tracks',to})}).catch(()=>{});
+}
 function applyState(st){
   if(st.paused !== undefined){
     document.getElementById('cb-play').textContent = st.paused ? '▶' : '⏸';
   }
   if(st.voice !== undefined){
+    remoteVoice = st.voice==='accompaniment' ? 'accompaniment' : 'original';
     document.getElementById('cb-voice').classList.toggle('on', st.voice==='accompaniment');
   }
 }

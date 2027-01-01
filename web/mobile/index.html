@@ -298,7 +298,7 @@ input[type=range].eq-slider::-moz-range-thumb{width:20px;height:20px;border-radi
     <div class="ctrl-btn purple" onclick="sendCtrl('play_pause')">
       <span class="ci" id="r-play-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><line x1="10" y1="8" x2="10" y2="16"/><line x1="14" y1="8" x2="14" y2="16"/></svg></span><span class="cl" id="r-play-label">暂停</span>
     </div>
-    <div class="ctrl-btn cyan" id="r-voice-btn" onclick="sendCtrl('voice')">
+    <div class="ctrl-btn cyan" id="r-voice-btn" onclick="toggleVoiceRemote()">
       <span class="ci"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg></span><span class="cl" id="r-voice-label">原/伴唱</span>
     </div>
     <div class="ctrl-btn" onclick="sendCtrl('repeat')">
@@ -533,6 +533,8 @@ let queueData=[];
 // 调用 applyPlaybackState() 同步一次界面。
 const playIconSvg='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8" fill="currentColor" stroke="none"/></svg>';
 const pauseIconSvg='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><line x1="10" y1="8" x2="10" y2="16"/><line x1="14" y1="8" x2="14" y2="16"/></svg>';
+// 最近一次播放端上报的音轨状态（'original' 原唱 / 'accompaniment' 伴唱）
+let remoteVoice='original';
 function applyPlaybackState(state){
   if(!state)return;
   const paused=!!state.paused;
@@ -540,7 +542,16 @@ function applyPlaybackState(state){
   document.getElementById('r-play-label').textContent=paused?'播放':'暂停';
   // 按钮文案固定为"原/伴唱"，不随状态切换文字，跟 TV 端一致——只用高亮
   // (跟 TV 端 .act 同一套视觉语言)区分当前是原唱还是伴唱。
+  if(state.voice!==undefined) remoteVoice = state.voice==='accompaniment' ? 'accompaniment' : 'original';
   document.getElementById('r-voice-btn').classList.toggle('voice-active',state.voice==='accompaniment');
+}
+// 切音轨统一走服务端 /api/voice/switch（带目标音轨 to），由服务端广播给各播放端；
+// 不再用无 to 的 control{action:'voice'}，避免播放端把它当"翻转"互相触发回环。
+function toggleVoiceRemote(){
+  const to = remoteVoice==='accompaniment' ? 'original' : 'accompaniment';
+  const playing = (queueData||[]).find(q=>q.status==='playing');
+  fetch('/api/voice/switch',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({song_id:playing?playing.song_id:0,mode:'tracks',to})}).catch(()=>{});
 }
 
 // 需求(多终端播放进度同步)：手机遥控端没有 <video>，本来就只应该是

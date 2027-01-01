@@ -403,7 +403,7 @@ function loadPlayer(url){
     hls = new Hls({enableWorker:true, lowLatencyMode:false, startPosition:0, liveSyncDuration:Number.MAX_SAFE_INTEGER});
     hls.loadSource(url);
     hls.attachMedia(player);
-    hls.on(Hls.Events.MANIFEST_PARSED, ()=>{ hlsErr=0; player.play().catch(()=>{}); });
+    hls.on(Hls.Events.MANIFEST_PARSED, ()=>{ hlsErr=0; if(voiceMode==='accompaniment') applyVoiceMode('accompaniment'); player.play().catch(()=>{}); });
     hls.on(Hls.Events.ERROR, (ev, data)=>{
       if(!(data && data.fatal)) return;
       switch(data.type){
@@ -632,7 +632,7 @@ function handleControl(action, msg){
     case 'play_pause':
       if(player.paused){ player.play(); } else { player.pause(); }
       sendState(); break;
-    case 'voice': toggleVoice(); break;
+    case 'voice': onVoiceControl(msg); break;
     case 'repeat':
       try{ if(player.readyState>=1) player.currentTime=0; }catch(e){}
       player.play().catch(()=>{}); sendState(); break;
@@ -685,18 +685,44 @@ player.addEventListener('play', ()=>{
   ensureAudio();
   sendState();
 });
-function toggleVoice(){
-  voiceMode=voiceMode==='original'?'accompaniment':'original';
-  const idx=voiceMode==='original'?0:1;
-  // HLS 模式：hls.audioTracks 顺序对应 master 里 EXT-X-MEDIA 声明（0=原唱,1=伴唱）。
+// 把音轨选择应用到播放器：mode='original' 原唱（第 0 轨）/ 'accompaniment' 伴唱（第 1 轨）
+function applyVoiceMode(mode){
+  voiceMode = (mode==='accompaniment') ? 'accompaniment' : 'original';
+  const idx = voiceMode==='original' ? 0 : 1;
+  // HLS 模式：master 里两条 EXT-X-MEDIA（0=原唱,1=伴唱），hls.audioTrack 按索引切换。
   if(hls && hls.audioTracks && hls.audioTracks.length>idx){
-    hls.audioTrack = hls.audioTracks[idx].id;
+    hls.audioTrack = idx;
   } else if(player.audioTracks && player.audioTracks.length>idx){
     for(let i=0;i<player.audioTracks.length;i++){ player.audioTracks[i].enabled=(i===idx); }
   }
+}
+// 本地点击「原/伴唱」：切到另一轨并上报服务端，由服务端广播给其它播放端同步。
+function toggleVoice(){
+  const to = voiceMode==='original' ? 'accompaniment' : 'original';
+  applyVoiceMode(to);
   if(currentSongId){
     fetch('/api/voice/switch',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({song_id:currentSongId,mode:'tracks',to:voiceMode})}).catch(()=>{});
+      body:JSON.stringify({song_id:currentSongId,mode:'tracks',to})}).catch(()=>{});
+  }
+  sendState();
+}
+// 处理 WS 广播的切音轨指令（msg.to 为目标音轨）。
+// 带 to 时只应用、不再上报：否则「广播 → 上报 → 再广播」会无限来回翻转导致切不动。
+function onVoiceControl(msg){
+  const sid = msg && msg.song_id;
+  if(sid && currentSongId && String(sid)!==String(currentSongId)) return; // 非当前歌曲的指令忽略
+  const to = (msg && (msg.to==='original'||msg.to==='accompaniment')) ? msg.to : '';
+  if(to){
+    applyVoiceMode(to);
+    sendState();
+    return;
+  }
+  // 兼容旧版控制端（control{action:'voice'} 不带 to，只表示"翻转"）：本地翻转并上报最终状态。
+  const t = voiceMode==='original' ? 'accompaniment' : 'original';
+  applyVoiceMode(t);
+  if(currentSongId){
+    fetch('/api/voice/switch',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({song_id:currentSongId,mode:'tracks',to:t})}).catch(()=>{});
   }
   sendState();
 }
